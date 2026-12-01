@@ -24,18 +24,19 @@ export function ticketsSection(job, list, role) {
     ${role !== "admin" ? html`<a class="btn" href="/jobs/${job.id}/tickets/new">Open a ticket</a>` : ""}</section>`;
 }
 
-export async function newTicketPage(env, user, jobId, stageId) {
+export async function newTicketPage(env, user, jobId, stageId, { error = null, vals = {} } = {}) {
   const job = await jobById(env, jobId);
   await mustRole(env, user, job, "customer", "contractor");
   const ms = await stagesOf(env, job.id);
   return page({ user, title: "Open a ticket", body: html`<section class="card narrow stack"><p class="label">${job.ref} · ${job.title}</p>${headline("Open a ticket")}
     <p class="muted">Tell us what's going on and what you'd like. The Door Men reviews it, proposes a fair resolution, and sends it to both of you. Money for a stage stays held while its ticket is open.</p>
+    ${error ? html`<p class="err">${error}</p>` : ""}
     <form method="post" action="/jobs/${job.id}/tickets" enctype="multipart/form-data" class="stack">
-      <label class="field">What is it about<select name="kind">${Object.entries(KINDS).map(([k, v]) => html`<option value="${k}">${v}</option>`)}</select></label>
+      <label class="field">What is it about<select name="kind">${Object.entries(KINDS).map(([k, v]) => html`<option value="${k}"${k === vals.kind ? raw(" selected") : ""}>${v}</option>`)}</select></label>
       <label class="field">Which stage (if any)<select name="stage"><option value="">The whole job</option>${ms.map((m) => html`<option value="${m.id}"${String(m.id) === String(stageId) ? raw(" selected") : ""}>Stage ${m.seq}: ${m.title} (${money(m.amount_cents)})</option>`)}</select></label>
-      <label class="field">What happened<textarea name="summary" required placeholder="The tile behind the toilet was cracked when we pulled the old floor. It needs subfloor repair first."></textarea></label>
-      <label class="field">What you'd like<textarea name="ask" placeholder="Add a stage for subfloor repair, about $650."></textarea></label>
-      <label class="field">Price change you're asking for, if any (use - for less)<input name="change" inputmode="decimal" placeholder="650 or -200"></label>
+      <label class="field">What happened<textarea name="summary" required placeholder="The tile behind the toilet was cracked when we pulled the old floor. It needs subfloor repair first.">${vals.summary || ""}</textarea></label>
+      <label class="field">What you'd like<textarea name="ask" placeholder="Add a stage for subfloor repair, about $650.">${vals.ask || ""}</textarea></label>
+      <label class="field">Price change you're asking for, if any (use - for less)<input name="change" inputmode="decimal" placeholder="650 or -200" value="${vals.change || ""}"></label>
       <label class="field">Photos<input type="file" name="photos" accept="image/*" capture="environment" multiple data-shrink></label>
       <button class="btn hi" type="submit">Send the ticket</button>
     </form></section>` });
@@ -56,11 +57,15 @@ export async function openTicket(req, env, user, jobId, ctx) {
   if (job.status === "open") fail(400, "Tickets open once a bid is chosen.");
   const fd = await req.formData();
   const kind = KINDS[fd.get("kind")] ? String(fd.get("kind")) : "disagreement";
-  const summary = clean(fd.get("summary"), 2000); if (!summary) fail(400, "Tell us what happened.");
   const stage = Number(fd.get("stage")) || null;
-  if (stage) { const m = await env.DB.prepare("SELECT id FROM milestones WHERE id = ? AND job_id = ?").bind(stage, job.id).first(); if (!m) fail(400, "Pick a stage on this job."); }
+  const vals = { kind, summary: fd.get("summary"), ask: fd.get("ask"), change: fd.get("change") };
+  // a mistake shows the form again with everything typed (photos need choosing again)
+  const again = (msg) => newTicketPage(env, user, job.id, stage, { error: msg, vals });
+  const summary = clean(fd.get("summary"), 2000); if (!summary) return again("Tell us what happened.");
+  if (stage) { const m = await env.DB.prepare("SELECT id FROM milestones WHERE id = ? AND job_id = ?").bind(stage, job.id).first(); if (!m) return again("Pick a stage on this job."); }
+  let change; try { change = parseChange(fd.get("change")); } catch (e) { return again("The price change should be a dollar amount, like 650 or -200."); }
   const r = await env.DB.prepare("INSERT INTO tickets (job_id, milestone_id, opened_by, kind, summary, ask, change_cents) VALUES (?,?,?,?,?,?,?)")
-    .bind(job.id, stage, user.id, kind, summary, clean(fd.get("ask"), 1000), parseChange(fd.get("change"))).run();
+    .bind(job.id, stage, user.id, kind, summary, clean(fd.get("ask"), 1000), change).run();
   const id = r.meta.last_row_id;
   await saveUploads(env, req, fd, { user, jobId: job.id, ticketId: id, kind: "photo", max: 8 });
   if (stage) await env.DB.prepare("UPDATE milestones SET status = 'disputed' WHERE id = ? AND status IN ('funded','submitted')").bind(stage).run();

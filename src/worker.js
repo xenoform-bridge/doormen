@@ -79,7 +79,10 @@ export async function handle(req, env, ctx) {
       if (P && sub === "/cancel") return await tools.cancel(req, env, user, id);
       if (P && sub === "/withdraw") return await bids.withdrawBid(req, env, need(user, "contractor"), id);
       if (P && sub === "/award") return await bids.award(req, env, need(user, "customer"), id);
-      if (P && sub === "/sign") return await agreement.sign(req, env, user, id);
+      if (P && sub === "/sign") {
+        try { return await agreement.sign(req, env, user, id); }
+        catch (e) { if (e.signTyped != null) return await jobs.jobPage(env, user, id, url.searchParams, { signError: e.message, signTyped: e.signTyped }); throw e; }
+      }
       if (P && sub === "/messages") return await loop.postMessage(req, env, user, id);
       if (P && sub === "/contacts") return await loop.addContact(req, env, user, id);
       if (P && sub === "/photos") return await jobs.addPhotos(req, env, user, id);

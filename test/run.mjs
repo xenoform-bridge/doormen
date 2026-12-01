@@ -228,7 +228,8 @@ await check("agreement text names both sides, the stages and the record rule", (
 await check("signing needs the exact text and a typed full name; the account is recorded with it", async () => {
   const a = q1("SELECT * FROM agreements WHERE job_id = ?", jobId);
   assert.match((await pat.post(`/jobs/${jobId}/sign`, { sha: a.body_sha256, typed: "-", agree: "on" })).text_, /Type your full name/);
-  assert.equal((await pat.post(`/jobs/${jobId}/sign`, { sha: "wrong", typed: "Pat Homeowner", agree: "on" })).status, 409);
+  const stale = await pat.post(`/jobs/${jobId}/sign`, { sha: "wrong", typed: "Pat Q. Homeowner", agree: "on" });
+  assert.match(stale.text_, /agreement changed/); assert.match(stale.text_, /value="Pat Q\. Homeowner"/, "the typed name stays");
   assert.equal((await pat.post(`/jobs/${jobId}/sign`, { sha: a.body_sha256, typed: "Patricia Q. Homeowner", agree: "on" })).status, 303);
   assert.match((await pat.get("/jobs/" + jobId)).text_, /signed by Patricia Q\. Homeowner \(account: Pat Homeowner\)/);
   assert.equal(q1("SELECT COUNT(*) n FROM notifications WHERE user_id = 10 AND text LIKE 'The customer signed%'").n, 1, "the contractor hears about it");
@@ -515,6 +516,11 @@ await check("the contractor can ask the customer to fund the next stage (once a 
   await marco.post(`/stages/${mid}/nudge`, {}); await marco.post(`/stages/${mid}/nudge`, {});
   assert.equal(notes(3, "The contractor is ready for stage 23%"), 1);
   assert.match((await sam.get("/jobs/2")).text_, /Next step:<\/b> fund stage 23/);
+});
+await check("a ticket with a mistake comes back with what was typed", async () => {
+  const r = await sam.post("/jobs/2/tickets", { kind: "delay", summary: "", ask: "Two more days please", change: "abc" }, { multipart: true });
+  assert.equal(r.status, 200); assert.match(r.text_, /Tell us what happened/); assert.match(r.text_, /Two more days please/);
+  assert.match(r.text_, /value="delay" selected/);
 });
 await check("new contractors show years in business and New here", async () => {
   DB.raw.prepare("UPDATE contractors SET years = 12 WHERE user_id = 12").run();

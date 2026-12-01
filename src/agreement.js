@@ -79,7 +79,7 @@ export async function currentAgreement(env, jobId) {
   return a;
 }
 
-export function agreementSection(job, a, role, user) {
+export function agreementSection(job, a, role, user, { error = null, typed = null } = {}) {
   if (!a) return "";
   const signed = (p) => a.sigs.find((s) => s.party === p);
   const mine = (role === "customer" || role === "contractor") && !signed(role);
@@ -90,7 +90,8 @@ export function agreementSection(job, a, role, user) {
     <p class="fine">Fingerprint (SHA-256): <code>${a.body_sha256}</code></p>
     ${mine ? html`<form method="post" action="/jobs/${job.id}/sign" class="stack signbox">
       <input type="hidden" name="sha" value="${a.body_sha256}">
-      <label class="field">Type your full name to sign<input name="typed" required autocomplete="name" value="${user.name}"></label>
+      ${error ? html`<p class="err">${error}</p>` : ""}
+      <label class="field">Type your full name to sign<input name="typed" required autocomplete="name" value="${typed ?? user.name}"></label>
       <label class="check"><input type="checkbox" name="agree" required> <span>I have read this agreement and I sign it electronically.</span></label>
       <button class="btn hi" type="submit">Sign the agreement</button>
     </form>` : ""}
@@ -103,6 +104,11 @@ export async function sign(req, env, user, jobId) {
   if (job.status !== "awarded") fail(400, "This agreement isn't waiting for signatures.");
   const a = await currentAgreement(env, job.id);
   const f = await form(req);
+  try { return await signWith(req, env, user, job, role, a, f); }
+  catch (e) { if (e.status === 400 || e.status === 409) e.signTyped = f.typed || ""; throw e; }
+}
+
+async function signWith(req, env, user, job, role, a, f) {
   if (!f.agree) fail(400, "Tick the box to confirm you're signing.");
   if (f.sha !== a.body_sha256) fail(409, "The agreement changed since you opened it. Please read it again.");
   const typed = clean(f.typed, 120);

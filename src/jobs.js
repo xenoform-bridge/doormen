@@ -162,7 +162,7 @@ export async function workBoard(env, user, q) {
 }
 
 // ---------- the job page ----------
-export async function jobPage(env, user, id, q, { bidError = null, bidDraft = null } = {}) {
+export async function jobPage(env, user, id, q, { bidError = null, bidDraft = null, signError = null, signTyped = null } = {}) {
   const job = await jobById(env, id);
   const role = await roleOn(env, user, job);
   if (!role) fail(user ? 404 : 401, user ? "We couldn't find that job." : "Please sign in to see this job.");
@@ -198,7 +198,7 @@ export async function jobPage(env, user, id, q, { bidError = null, bidDraft = nu
       ${job.status !== "open" ? "" : !vetted ? html`<div class="notice">You can bid once our office has vetted you. <a href="/profile">Send your checks</a>.</div>` : closed ? html`<div class="notice">Bidding on this job has closed.</div>` : bidForm(job, mine && mine.status !== "withdrawn" ? mine : null, { error: bidError, draft: bidDraft })}</div>`);
   }
   if ((role === "customer" || role === "admin") && (job.status === "open" || bids.length)) add("bids", `Bids (${bids.filter((b) => b.status !== "withdrawn").length})`, html`<section id="bids" class="stack"><h2>Bids</h2>${await compareBids(env, job, bids)}</section>`);
-  if (a) add("agreement", "Agreement", agreementSection(job, a, role, user));
+  if (a) add("agreement", "Agreement", agreementSection(job, a, role, user, { error: signError, typed: signTyped }));
   if (ms.length && role !== "bidder") add("money", "Money", moneySection(env, job, ms, role, photos));
   if (role !== "bidder") add("tickets", "Tickets", ticketsSection(job, tickets, role));
   if (role !== "bidder" && job.status !== "open") add("loop", "The loop", await loopSection(env, job, role, user, q.get("ch") || "all"));

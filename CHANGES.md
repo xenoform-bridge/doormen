@@ -12,7 +12,8 @@ From a walk through the site looking for what makes it hard or discouraging to u
 - Signing in lasts 30 days (or 14 days without a visit) instead of ending when the browser closes.
 - Forgot password: a one-hour link, used once. The desk can make a link for someone who calls in.
 - A visitor can post a job and make their account in the same form.
-- The bid form keeps everything typed when something's missing; stage names start blank, with hints.
+- The bid, ticket and signing forms keep everything typed when something's missing; stage names start blank, with hints.
+- The job board lists jobs in the areas a contractor covers first, and hides jobs whose bidding has closed.
 - Bidders ask questions before bidding; the customer's answers show to every bidder, never who asked.
 - Customers can change the job, give it 7 more days, or cancel it while it takes bids. Bids close on the date.
 - A finished stage gets reminders on day 3 and 6 and is approved automatically on day 7 unless a ticket is open.

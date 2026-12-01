@@ -11,7 +11,7 @@ export const AUTO_RELEASE_DAYS = 7;   // keep equal to AUTO_APPROVE_DAYS in mone
 export function paymentTerms() {
   return [
     `B1. WHO THIS IS BETWEEN`,
-    `Part B is an agreement between The Door Men and the Customer, and between The Door Men and the Contractor.`,
+    `The Door Men is a party to this agreement. Part B is between The Door Men, the Customer and the Contractor.`,
     ``,
     `B2. YOU PAY THE DOOR MEN`,
     `The Customer pays each stage to The Door Men, not to the Contractor. The Customer funds a stage before it starts,`,

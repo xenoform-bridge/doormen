@@ -4,6 +4,7 @@ import { page, html, headline, tag } from "./html.js";
 import { saveUploads } from "./files.js";
 import { TRADES } from "./auth.js";
 import { stripe, stripeOn } from "./stripe.js";
+import { releaseWaiting } from "./money.js";
 
 export const DOCS = {
   id: { name: "ID checked", ask: "Government photo ID (we check it and don't keep a copy on the profile)", needs: true },
@@ -26,7 +27,9 @@ export async function credibility(env, uid) {
   const done = await env.DB.prepare("SELECT COUNT(*) n FROM jobs j JOIN bids b ON b.id = j.awarded_bid_id WHERE b.contractor_id = ? AND j.status IN ('complete','closed')").bind(uid).first();
   const disputes = await env.DB.prepare("SELECT COUNT(*) n FROM tickets t JOIN jobs j ON j.id = t.job_id JOIN bids b ON b.id = j.awarded_bid_id WHERE b.contractor_id = ? AND t.kind IN ('disagreement','quality','payment')").bind(uid).first();
   const verified = ["id", "insurance", "wcb"].every((k) => good.has(k));
+  const c = await env.DB.prepare("SELECT years FROM contractors WHERE user_id = ?").bind(uid).first();
   return {
+    years: c ? c.years : null,
     verified, good: [...good], expired: [...expired],
     reviews: rv.n || 0, stars: rv.n ? Math.round(rv.avg * 10) / 10 : null,
     onTime: rv.asked ? Math.round((100 * rv.ontime) / rv.asked) : null,
@@ -37,12 +40,13 @@ export async function credibility(env, uid) {
 export function badges(cr) {
   return html`<span class="badges">
     ${cr.verified ? html`<span class="badge good">Door Men verified</span>` : html`<span class="badge">Not fully verified yet</span>`}
+    ${!cr.reviews && !cr.jobsDone ? html`<span class="badge new">New here</span>` : ""}
     ${cr.good.filter((k) => !["id"].includes(k)).map((k) => html`<span class="badge">${DOCS[k].name}</span>`)}
     ${cr.expired.map((k) => html`<span class="badge warn">${DOCS[k].name} expired</span>`)}
   </span>`;
 }
 export function statsLine(cr) {
-  return html`<span class="statsline">${cr.stars ? html`<b>★ ${cr.stars}</b> (${cr.reviews} review${cr.reviews === 1 ? "" : "s"})` : "No reviews yet"} · ${cr.jobsDone} job${cr.jobsDone === 1 ? "" : "s"} done here${cr.onTime != null ? html` · ${cr.onTime}% on time` : ""}${cr.disputes ? html` · ${cr.disputes} ticket${cr.disputes === 1 ? "" : "s"}` : ""}</span>`;
+  return html`<span class="statsline">${cr.years ? `${cr.years} year${cr.years === 1 ? "" : "s"} in business · ` : ""}${cr.stars ? html`<b>★ ${cr.stars}</b> (${cr.reviews} review${cr.reviews === 1 ? "" : "s"})` : "No reviews here yet"} · ${cr.jobsDone} job${cr.jobsDone === 1 ? "" : "s"} done here${cr.onTime != null ? html` · ${cr.onTime}% on time` : ""}${cr.disputes ? html` · ${cr.disputes} ticket${cr.disputes === 1 ? "" : "s"}` : ""}</span>`;
 }
 
 export async function contractorRow(env, uid) {
@@ -117,6 +121,7 @@ export async function connectPayouts(req, env, user, site) {
   const c = await contractorRow(env, user.id);
   if (!stripeOn(env)) {
     await env.DB.prepare("UPDATE contractors SET payouts_ready = 1, stripe_account = COALESCE(stripe_account, 'acct_simulated_' || user_id) WHERE user_id = ?").bind(user.id).run();
+    await releaseWaiting(env, user.id);
     return redirect("/profile");
   }
   let acct = c.stripe_account;
@@ -132,7 +137,10 @@ export async function payoutsBack(env, user) {
   const c = await contractorRow(env, user.id);
   if (c.stripe_account && stripeOn(env)) {
     const a = await stripe(env, "GET", "accounts/" + c.stripe_account);
-    if (a.payouts_enabled || a.charges_enabled) await env.DB.prepare("UPDATE contractors SET payouts_ready = 1 WHERE user_id = ?").bind(user.id).run();
+    if (a.payouts_enabled || a.charges_enabled) {
+      await env.DB.prepare("UPDATE contractors SET payouts_ready = 1 WHERE user_id = ?").bind(user.id).run();
+      await releaseWaiting(env, user.id);
+    }
   }
   return redirect("/profile");
 }

@@ -2,6 +2,8 @@
 import { fail, form, audit, redirect } from "./lib.js";
 import { page, html, headline, money, tag } from "./html.js";
 import { DOCS, credibility, badges, contractorRow } from "./contractors.js";
+import { notify } from "./notify.js";
+import { makeResetLink } from "./auth.js";
 
 export async function desk(env, user) {
   const q = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).all()).results;
@@ -19,6 +21,8 @@ export async function desk(env, user) {
       <section class="card stack"><h2>Tickets</h2>${tickets.length ? html`<ul class="list">${tickets.map((t) => html`<li><a href="/tickets/${t.id}"><b>#${t.id} ${t.ref}</b> ${t.title}<br><span class="fine">${t.summary.slice(0, 90)}</span></a>${tag(t.status === "declined" ? "declined" : "drafted")}</li>`)}</ul>` : html`<p class="muted">None waiting.</p>`}</section>
       <section class="card stack"><h2>Money to watch</h2>${stuck.length ? html`<ul class="list">${stuck.map((m) => html`<li><a href="/jobs/${m.jid}#money"><b>${m.ref}</b> stage ${m.seq}: ${m.title}<br><span class="fine">${m.status === "approved" ? "Approved but not paid out: contractor hasn't connected payouts" : m.status === "submitted" ? "Customer hasn't answered in 3+ days" : "Held over 30 days: check the lien holdback question"}</span></a><b>${money(m.amount_cents)}</b></li>`)}</ul>` : html`<p class="muted">Nothing stuck.</p>`}</section>
       <section class="card stack"><h2>Jobs with no bids after 2 days</h2>${nobids.length ? html`<ul class="list">${nobids.map((j) => html`<li><a href="/jobs/${j.id}">${j.ref} · ${j.title}<br><span class="fine">${j.trade}, ${j.area}</span></a></li>`)}</ul>` : html`<p class="muted">Every open job has a bid.</p>`}</section>
+      <section class="card stack" id="reset"><h2>Someone can't sign in?</h2><p class="fine">Make a one-hour link to choose a new password. It goes to their Updates (and email once it's on). You can also read it to them.</p>
+        <form method="post" action="/desk/reset" class="sendbox"><input name="email" type="email" required placeholder="Their email"><button class="btn sm solid" type="submit">Make a link</button></form></section>
       <section class="card stack"><h2>Latest jobs</h2><ul class="list">${recent.map((j) => html`<li><a href="/jobs/${j.id}">${j.ref} · ${j.title}<br><span class="fine">${j.trade}, ${j.area}</span></a>${tag(j.status)}</li>`)}</ul></section>
     </div>` });
 }
@@ -44,6 +48,8 @@ export async function setDoc(req, env, user, id) {
   const v = f.v === "verified" ? "verified" : "rejected";
   await env.DB.prepare("UPDATE contractor_docs SET status = ?, checked_by = ?, checked_at = datetime('now') WHERE id = ?").bind(v, user.id, Number(id)).run();
   await audit(env, user, null, "doc_" + v, String(id), req);
+  const d = await env.DB.prepare("SELECT contractor_id, kind FROM contractor_docs WHERE id = ?").bind(Number(id)).first();
+  if (d) await notify(env, d.contractor_id, { text: v === "verified" ? `We verified your ${DOCS[d.kind].name.toLowerCase()}.` : `We couldn't verify your ${DOCS[d.kind].name.toLowerCase()}. Please send it again, clear and current.`, link: "/profile" });
   return redirect("/desk/trades");
 }
 export async function setTrade(req, env, user, id) {
@@ -51,6 +57,7 @@ export async function setTrade(req, env, user, id) {
   const s = f.status === "approved" ? "approved" : "paused";
   await env.DB.prepare("UPDATE contractors SET status = ?, approved_at = CASE WHEN ? = 'approved' THEN datetime('now') ELSE approved_at END WHERE user_id = ?").bind(s, s, Number(id)).run();
   await audit(env, user, null, "trade_" + s, String(id), req);
+  await notify(env, Number(id), { text: s === "approved" ? "You're approved. Jobs in your trades are open for your bids now." : "Your account is paused for now. Call our office at 587-487-8518 if you have questions.", link: s === "approved" ? "/work" : "/profile" });
   return redirect("/desk/trades");
 }
 
@@ -80,4 +87,15 @@ export async function reports(env, user) {
     blocks.push(html`<section class="card stack"><h2>${label}</h2><ul class="list">${rows.map(([n, [v, p], isMoney]) => { const c = change(v, p); return html`<li><span>${n}</span><span><b>${isMoney ? money(v) : v}</b> <span class="chg ${c > 0 ? "up" : c < 0 ? "down" : ""}">${c == null ? "new" : c > 0 ? `▲ ${c}%` : c < 0 ? `▼ ${-c}%` : "="}</span></span></li>`; })}</ul></section>`);
   }
   return page({ user, title: "Reports", body: html`<p class="label">Numbers</p>${headline("Reports")}<p class="muted">Each period against the one just before it.</p><div class="grid3">${blocks}</div>` });
+}
+
+// A one-hour password link for someone who calls in (the office reads or texts it to them)
+export async function resetFor(req, env, user) {
+  const f = await form(req);
+  const u = await env.DB.prepare("SELECT id, name, email FROM users WHERE email = ?").bind(String(f.email || "").trim().toLowerCase()).first();
+  if (!u) fail(404, "No account with that email.");
+  const link = await makeResetLink(env, req, u.id);
+  await notify(env, u.id, { text: "Choose a new password with this link. It works for one hour.", link: new URL(link).pathname });
+  await audit(env, user, null, "reset_link", String(u.id), req);
+  return page({ user, title: "Password link", body: html`<section class="card narrow stack">${headline("Link for " + u.name)}<p>It works once, for one hour.</p><p><input readonly value="${link}" class="copy"></p><p><a class="btn" href="/desk">Back to the desk</a></p></section>` });
 }

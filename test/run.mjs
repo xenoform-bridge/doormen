@@ -223,12 +223,15 @@ console.log("signing");
 await check("agreement text names both sides, the stages and the record rule", () => {
   const t = agreementText({ job: { ref: "DM-X", title: "T", address: "A", area: "B" }, customer: { name: "C", email: "c@x" }, contractor: { business: "K Co", name: "K", email: "k@x" }, bid: { scope: "S", total_cents: 1000 }, stages: [{ seq: 1, title: "One", amount_cents: 1000 }], date: "2026-12-01" });
   assert.match(t, /Stage 1: One  \$10\n/); assert.match(t, /Messages, photos and tickets in the app are the record/);
+  assert.match(t, /approved and released automatically after 7 days/);
 });
-await check("signing needs the exact text and the account's own name", async () => {
+await check("signing needs the exact text and a typed full name; the account is recorded with it", async () => {
   const a = q1("SELECT * FROM agreements WHERE job_id = ?", jobId);
-  assert.match((await pat.post(`/jobs/${jobId}/sign`, { sha: a.body_sha256, typed: "Someone Else", agree: "on" })).text_, /exactly as it is on your account/);
+  assert.match((await pat.post(`/jobs/${jobId}/sign`, { sha: a.body_sha256, typed: "-", agree: "on" })).text_, /Type your full name/);
   assert.equal((await pat.post(`/jobs/${jobId}/sign`, { sha: "wrong", typed: "Pat Homeowner", agree: "on" })).status, 409);
-  assert.equal((await pat.post(`/jobs/${jobId}/sign`, { sha: a.body_sha256, typed: "pat  homeowner", agree: "on" })).status, 303);
+  assert.equal((await pat.post(`/jobs/${jobId}/sign`, { sha: a.body_sha256, typed: "Patricia Q. Homeowner", agree: "on" })).status, 303);
+  assert.match((await pat.get("/jobs/" + jobId)).text_, /signed by Patricia Q\. Homeowner \(account: Pat Homeowner\)/);
+  assert.equal(q1("SELECT COUNT(*) n FROM notifications WHERE user_id = 10 AND text LIKE 'The customer signed%'").n, 1, "the contractor hears about it");
   assert.equal(q1("SELECT status FROM jobs WHERE id = ?", jobId).status, "awarded");
   assert.equal((await pat.post(`/stages/${q1("SELECT id FROM milestones WHERE job_id = ? AND seq = 1", jobId).id}/fund`, {})).status, 400, "can't fund before both sign");
   await dana.post(`/jobs/${jobId}/sign`, { sha: a.body_sha256, typed: "Dana Tiler", agree: "on" });
@@ -390,6 +393,133 @@ await check("funding opens Checkout with bank debit first; the webhook marks it 
   assert.equal(tr.amount, String(700000 - 23465)); assert.equal(tr.destination, "acct_simulated_11"); assert.equal(tr.source_transaction, "ch_test_9");
   assert.equal(q1("SELECT status FROM milestones WHERE id = 3").status, "released");
   env = baseEnv;
+});
+
+console.log("easier to use (2026-12-01)");
+const notes = (uid, like) => q1("SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND text LIKE ?", uid, like).n;
+await check("sign-in lasts 30 days on a phone", async () => {
+  const r = await browser().post("/signin", { email: "pat@example.test", password: "Demo-pass-2026" });
+  assert.match(r.headers.get("set-cookie"), /Max-Age=2592000/);
+});
+let visitor, vJob;
+await check("a visitor posts a job and makes their account in one form; trades in that trade hear about it", async () => {
+  visitor = browser();
+  assert.match((await visitor.get("/jobs/new")).text_, /Your account, so you can see the bids/);
+  const bad = await visitor.post("/jobs", { title: "Fix back fence", trade: "Fencing and decks", description: "Two panels down.", area: "Ritchie, Edmonton", name: "Robin Visitor", email: "pat@example.test", password: "Long-enough-1", terms: "on" }, { multipart: true });
+  assert.match(bad.text_, /already an account/); assert.match(bad.text_, /Fix back fence/, "what they typed is kept");
+  const before = notes(10, "New fencing%");
+  const r = await visitor.post("/jobs", { title: "Fix back fence", trade: "Fencing and decks", description: "Two panels down.", area: "Ritchie, Edmonton", address: "1 Hidden Rd", name: "Robin Visitor", email: "robin@example.test", password: "Long-enough-1", terms: "on", photos: [jpeg()] }, { multipart: true });
+  assert.equal(r.status, 303); vJob = Number(r.headers.get("location").match(/\/jobs\/(\d+)/)[1]);
+  assert.equal((await visitor.get("/my")).status, 200, "signed in straight away");
+  assert.equal(notes(10, "New fencing%"), before + 1);
+});
+await check("a bid that doesn't go through keeps everything the contractor typed", async () => {
+  const r = await dana.post(`/jobs/${vJob}/bid`, { scope: "Replace two panels, reuse posts", t0: "Panels", a0: "", t1: "", a1: "" });
+  assert.equal(r.status, 200); assert.match(r.text_, /Stage 1 needs both a name and an amount/);
+  assert.match(r.text_, /Replace two panels, reuse posts/); assert.match(r.text_, /value="Panels"/);
+  assert.match(r.text_, /placeholder="e\.g\. Main work"/, "stage names start blank, with hints");
+});
+await check("bidders ask questions; the answer shows to every bidder without saying who asked", async () => {
+  await dana.post(`/jobs/${vJob}/questions`, { body: "Are the posts wood or metal?" });
+  const robin = q1("SELECT id FROM users WHERE email = 'robin@example.test'").id;
+  assert.equal(notes(robin, "A contractor asked%"), 1);
+  const qid = q1("SELECT id FROM job_questions WHERE job_id = ?", vJob).id;
+  assert.equal((await marco.post(`/questions/${qid}/answer`, { answer: "Hack" })).status, 403);
+  await visitor.post(`/questions/${qid}/answer`, { answer: "Wood, set in concrete." });
+  const m = (await marco.get(`/jobs/${vJob}`)).text_;
+  assert.match(m, /Are the posts wood or metal/); assert.match(m, /Wood, set in concrete/); assert.doesNotMatch(m, /Northside Tile|Dana/);
+  assert.equal(notes(10, "The customer answered%"), 1);
+});
+await check("the customer changes the job, gives it more time, and bids close on the date", async () => {
+  await dana.post(`/jobs/${vJob}/bid`, { scope: "Two panels", t0: "Panels", a0: "900" });
+  assert.equal(notes(q1("SELECT id FROM users WHERE email = 'robin@example.test'").id, "New bid%"), 1);
+  await visitor.post(`/jobs/${vJob}/edit`, { title: "Fix back fence and gate", trade: "Fencing and decks", description: "Two panels and the gate.", area: "Ritchie, Edmonton" });
+  assert.equal(q1("SELECT title FROM jobs WHERE id = ?", vJob).title, "Fix back fence and gate");
+  assert.equal(notes(10, "The customer changed%"), 1);
+  DB.raw.prepare("UPDATE jobs SET bids_close_at = datetime('now','-1 hour') WHERE id = ?").run(vJob);
+  assert.equal((await marco.post(`/jobs/${vJob}/bid`, { scope: "x", t0: "A", a0: "5" })).status, 400);
+  assert.doesNotMatch((await marco.get("/work?trade=Fencing+and+decks")).text_, /Fix back fence/);
+  assert.match((await visitor.get(`/jobs/${vJob}`)).text_, /Bidding has closed/);
+  await visitor.post(`/jobs/${vJob}/extend`, {});
+  assert.ok(q1("SELECT bids_close_at > datetime('now','+6 days') ok FROM jobs WHERE id = ?", vJob).ok);
+  await visitor.post(`/jobs/${vJob}/cancel`, {});
+  assert.equal(q1("SELECT status FROM jobs WHERE id = ?", vJob).status, "cancelled");
+  assert.equal(notes(10, "%was cancelled%"), 1);
+});
+await check("Updates: the count shows in the menu and clears once read", async () => {
+  const r = await dana.get("/my");
+  assert.match(r.text_, /class="count">\d+</);
+  assert.match((await dana.get("/updates")).text_, /You won|New fencing/);
+  assert.equal(q1("SELECT COUNT(*) n FROM notifications WHERE user_id = 10 AND read_at IS NULL").n, 0);
+});
+await check("emails go out through Resend only when it's switched on", async () => {
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { if (String(url) === "https://api.resend.com/emails") { sent.push(JSON.parse(init.body)); return Response.json({ id: "em_1" }); } return realFetch(url, init); };
+  await sam.post("/jobs/2/messages", { ch: "all", body: "No email yet" });
+  env = { ...baseEnv, RESEND_API_KEY: "re_test", MAIL_FROM: "The Door Men <hello@doormen.test>" };
+  await sam.post("/jobs/2/messages", { ch: "all", body: "Is the crew here Monday?" });
+  env = baseEnv; globalThis.fetch = realFetch;
+  assert.equal(sent.length, 1, "to the contractor only");
+  assert.match(sent[0].text, /Is the crew here Monday/); assert.match(sent[0].text, /https:\/\/doormen\.test\/jobs\/2/); assert.equal(sent[0].to, "marco@example.test");
+});
+await check("forgot password: a one-hour link, used once; the desk can make one too", async () => {
+  await browser().post("/forgot", { email: "lee@example.test" });
+  const lee = q1("SELECT id FROM users WHERE email = 'lee@example.test'").id;
+  const link = q1("SELECT link FROM notifications WHERE user_id = ? ORDER BY id DESC", lee).link;
+  assert.match(link, /^\/reset\/[a-f0-9]{64}$/);
+  const b = browser();
+  assert.equal((await b.get(link)).status, 200);
+  assert.match((await b.post(link, { password: "short" })).text_, /10 characters|at least/);
+  const r = await b.post(link, { password: "Brand-new-pass-9" });
+  assert.equal(r.status, 303);
+  assert.equal((await browser().post("/signin", { email: "lee@example.test", password: "Brand-new-pass-9" })).status, 303);
+  assert.equal((await browser().get(link)).status, 400, "used once");
+  assert.equal((await browser().post("/forgot", { email: "nobody@example.test" })).status, 200, "same answer either way");
+  const d = await office.post("/desk/reset", { email: "lee@example.test" });
+  assert.match(d.text_, /https:\/\/doormen\.test\/reset\/[a-f0-9]{64}/);
+  assert.equal((await dana.post("/desk/reset", { email: "lee@example.test" })).status, 403);
+});
+await check("a finished stage: reminders on day 3 and 6, approved and paid on day 7 unless there's a ticket", async () => {
+  const { scheduled } = await imp("worker.js");
+  DB.raw.prepare("INSERT INTO milestones (job_id, seq, title, amount_cents, fee_cents, status, funded_at, submitted_at) VALUES (2, 20, 'Auto test', 10000, 500, 'submitted', datetime('now','-5 days'), datetime('now','-4 days'))").run();
+  const mid = q1("SELECT id FROM milestones WHERE job_id = 2 AND seq = 20").id;
+  await scheduled({}, env, {}); await scheduled({}, env, {});
+  assert.equal(notes(3, "Reminder: stage 20%"), 1, "day-3 reminder once");
+  assert.equal(q1("SELECT status FROM milestones WHERE id = ?", mid).status, "submitted");
+  DB.raw.prepare("UPDATE milestones SET submitted_at = datetime('now','-8 days') WHERE id = ?").run(mid);
+  await scheduled({}, env, {});
+  assert.equal(q1("SELECT status FROM milestones WHERE id = ?", mid).status, "released");
+  assert.match(q1("SELECT body FROM messages WHERE job_id = 2 ORDER BY id DESC LIMIT 1 OFFSET 1").body, /approved automatically/);
+  DB.raw.prepare("INSERT INTO milestones (job_id, seq, title, amount_cents, fee_cents, status, funded_at, submitted_at) VALUES (2, 21, 'Ticket test', 10000, 500, 'disputed', datetime('now','-9 days'), datetime('now','-8 days'))").run();
+  await scheduled({}, env, {});
+  assert.equal(q1("SELECT status FROM milestones WHERE job_id = 2 AND seq = 21").status, "disputed", "a ticket stops the clock");
+});
+await check("approved while payouts aren't connected: the contractor is told, and paid when they connect", async () => {
+  DB.raw.prepare("UPDATE contractors SET payouts_ready = 0 WHERE user_id = 11").run();
+  DB.raw.prepare("INSERT INTO milestones (job_id, seq, title, amount_cents, fee_cents, status, funded_at, submitted_at) VALUES (2, 22, 'Payout test', 10000, 500, 'submitted', datetime('now'), datetime('now'))").run();
+  const mid = q1("SELECT id FROM milestones WHERE job_id = 2 AND seq = 22").id;
+  await sam.post(`/stages/${mid}/approve`, {});
+  assert.equal(q1("SELECT status FROM milestones WHERE id = ?", mid).status, "approved");
+  assert.equal(notes(11, "Stage 22 is approved. Connect payouts%"), 1);
+  assert.match((await marco.get("/jobs/2")).text_, /paid out as soon as you/);
+  await marco.post("/profile/payouts", {});
+  assert.equal(q1("SELECT status FROM milestones WHERE id = ?", mid).status, "released");
+});
+await check("the contractor can ask the customer to fund the next stage (once a day)", async () => {
+  DB.raw.prepare("INSERT INTO milestones (job_id, seq, title, amount_cents, fee_cents, status) VALUES (2, 23, 'Next stage', 10000, 500, 'pending')").run();
+  DB.raw.prepare("UPDATE milestones SET status = 'released' WHERE job_id = 2 AND status NOT IN ('pending','released','refunded') AND seq != 23").run();
+  DB.raw.prepare("UPDATE jobs SET status = 'active' WHERE id = 2").run();
+  const mid = q1("SELECT id FROM milestones WHERE job_id = 2 AND seq = 23").id;
+  assert.match((await marco.get("/jobs/2")).text_, /Ask the customer to fund it/);
+  await marco.post(`/stages/${mid}/nudge`, {}); await marco.post(`/stages/${mid}/nudge`, {});
+  assert.equal(notes(3, "The contractor is ready for stage 23%"), 1);
+  assert.match((await sam.get("/jobs/2")).text_, /Next step:<\/b> fund stage 23/);
+});
+await check("new contractors show years in business and New here", async () => {
+  DB.raw.prepare("UPDATE contractors SET years = 12 WHERE user_id = 12").run();
+  const r = await pat.get("/trades/12");
+  assert.match(r.text_, /12 years in business/); assert.match(r.text_, /New here/);
 });
 
 console.log(`\n${passed} passed, ${failures.length} failed`);

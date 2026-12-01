@@ -6,6 +6,8 @@
 //   /tickets/:id      a resolution ticket        /stages/:id/...  fund, mark done, approve, refund
 //   /desk...          The Door Men's desk: approvals, vetting, reports
 //   /stripe/webhook   Stripe events              /files/:id   photos and documents (access-checked)
+//   /updates          what's new for me          /forgot, /reset/:token  choose a new password
+// A daily run (cron in wrangler.toml) reminds customers about finished stages and approves them after 7 days.
 import { HttpError, currentUser, redirect, siteUrl } from "./lib.js";
 import { errorPage } from "./html.js";
 import * as auth from "./auth.js";
@@ -19,6 +21,8 @@ import * as contractors from "./contractors.js";
 import * as deskMod from "./desk.js";
 import { serveFile } from "./files.js";
 import { need } from "./auth.js";
+import * as tools from "./jobtools.js";
+import { unreadCount, updatesPage } from "./notify.js";
 
 export async function handle(req, env, ctx) {
   const url = new URL(req.url);
@@ -32,6 +36,7 @@ export async function handle(req, env, ctx) {
     }
     if (env.ASSETS && M === "GET" && /^\/(styles\.css|app\.js|favicon\.svg|site\.webmanifest|icon-\d+\.png|img\/.+)$/.test(p)) return env.ASSETS.fetch(req);
     user = await currentUser(env, req);
+    if (user) user.unread = await unreadCount(env, user.id);
     const site = siteUrl(env, req);
     const G = M === "GET", P = M === "POST";
     let m;
@@ -45,9 +50,17 @@ export async function handle(req, env, ctx) {
     if (P && p === "/signup") return await auth.signup(req, env);
     if (P && p === "/signout") return await auth.signout(req, env, user);
     if (P && p === "/setup") return await auth.setup(req, env);
+    if (G && p === "/forgot") return auth.forgotPage();
+    if (P && p === "/forgot") return await auth.forgot(req, env);
+    if ((m = p.match(/^\/reset\/([a-f0-9]{64})$/))) return G ? await auth.resetPage(env, m[1]) : await auth.reset(req, env, m[1]);
+    // a visitor can post a job and make their account in the same form
+    if (!user && G && p === "/jobs/new") return jobs.newJobPage(null);
+    if (!user && P && p === "/jobs") return await jobs.createJob(req, env, null);
 
     if (!user) return redirect("/signin?next=" + encodeURIComponent(p + url.search));
     if (G && (m = p.match(/^\/files\/(\d+)$/))) return await serveFile(env, user, m[1]);
+    if (G && p === "/updates") return await updatesPage(env, user);
+    if (P && (m = p.match(/^\/questions\/(\d+)\/answer$/))) return await tools.answerQuestion(req, env, user, m[1]);
     if (G && p === "/jobs/new") { if (user.role !== "customer") return redirect(user.role === "contractor" ? "/work" : "/desk"); return jobs.newJobPage(user); }
     if (P && p === "/jobs") return await jobs.createJob(req, env, need(user, "customer"));
     if (G && p === "/my") return await jobs.myJobs(env, need(user, "customer", "contractor"));
@@ -55,7 +68,15 @@ export async function handle(req, env, ctx) {
     if ((m = p.match(/^\/jobs\/(\d+)(\/[a-z]+(?:\/new)?)?$/))) {
       const [, id, sub = ""] = m;
       if (G && !sub) return await jobs.jobPage(env, user, id, url.searchParams);
-      if (P && sub === "/bid") return await bids.submitBid(req, env, need(user, "contractor"), id);
+      if (P && sub === "/bid") {
+        try { return await bids.submitBid(req, env, need(user, "contractor"), id); }
+        catch (e) { if (e.draft) return await jobs.jobPage(env, user, id, url.searchParams, { bidError: e.message, bidDraft: e.draft }); throw e; }
+      }
+      if (P && sub === "/questions") return await tools.ask(req, env, user, id);
+      if (G && sub === "/edit") return await tools.editPage(env, user, id);
+      if (P && sub === "/edit") return await tools.saveEdit(req, env, user, id);
+      if (P && sub === "/extend") return await tools.extend(req, env, user, id);
+      if (P && sub === "/cancel") return await tools.cancel(req, env, user, id);
       if (P && sub === "/withdraw") return await bids.withdrawBid(req, env, need(user, "contractor"), id);
       if (P && sub === "/award") return await bids.award(req, env, need(user, "customer"), id);
       if (P && sub === "/sign") return await agreement.sign(req, env, user, id);
@@ -66,12 +87,13 @@ export async function handle(req, env, ctx) {
       if (G && sub === "/tickets/new") return await tickets.newTicketPage(env, user, id, url.searchParams.get("stage"));
       if (P && sub === "/tickets") return await tickets.openTicket(req, env, user, id, ctx);
     }
-    if ((m = p.match(/^\/stages\/(\d+)\/(fund|done|approve|refund)$/)) && P) {
+    if ((m = p.match(/^\/stages\/(\d+)\/(fund|done|approve|refund|nudge)$/)) && P) {
       const [, id, act] = m;
       if (act === "fund") return await moneyMod.fund(req, env, user, id, site);
       if (act === "done") return await moneyMod.markDone(req, env, user, id);
       if (act === "approve") return await moneyMod.approve(req, env, user, id);
       if (act === "refund") return await moneyMod.refund(req, env, need(user, "admin"), id);
+      if (act === "nudge") return await moneyMod.nudge(req, env, user, id);
     }
     if ((m = p.match(/^\/pay\/(\d+)$/))) return G ? await moneyMod.testPayPage(env, user, m[1]) : await moneyMod.testPay(req, env, user, m[1]);
     if ((m = p.match(/^\/tickets\/(\d+)(?:\/(send|answer|redraft))?$/))) {
@@ -98,6 +120,7 @@ export async function handle(req, env, ctx) {
       if (G && p === "/desk/reports") return await deskMod.reports(env, user);
       if (P && (m = p.match(/^\/desk\/docs\/(\d+)$/))) return await deskMod.setDoc(req, env, user, m[1]);
       if (P && (m = p.match(/^\/desk\/trades\/(\d+)$/))) return await deskMod.setTrade(req, env, user, m[1]);
+      if (P && p === "/desk/reset") return await deskMod.resetFor(req, env, user);
     }
     throw new HttpError(404, "We couldn't find that page.");
   } catch (e) {
@@ -106,4 +129,10 @@ export async function handle(req, env, ctx) {
   }
 }
 
-export default { fetch: (req, env, ctx) => handle(req, env, ctx) };
+// Daily: stage reminders (day 3 and 6) and approval after 7 days with no answer and no ticket
+export async function scheduled(event, env, ctx) {
+  const work = moneyMod.dailyStages(env).catch((e) => console.log("daily run failed", e && e.message));
+  if (ctx && ctx.waitUntil) ctx.waitUntil(work); else await work;
+}
+
+export default { fetch: (req, env, ctx) => handle(req, env, ctx), scheduled };

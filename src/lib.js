@@ -1,7 +1,8 @@
 // Shared helpers: errors, responses, form bodies, hashing, sessions, audit trail, money and dates.
 
-export const SESSION_IDLE_MIN = 60;
-export const SESSION_MAX_HOURS = 12;
+// Phones: stay signed in for 30 days, or until 14 days without a visit (Roxanne, 2026-12-01: sign-in kept dropping)
+export const SESSION_IDLE_MIN = 14 * 24 * 60;
+export const SESSION_MAX_HOURS = 30 * 24;
 
 export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -118,11 +119,11 @@ export function checkPasswordStrength(pw) {
   if (!/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw)) fail(400, "Use at least one letter and one number in your password.");
 }
 
-// ---------- sessions (cookie ends when the browser closes) ----------
+// ---------- sessions (30-day cookie) ----------
 const COOKIE = "dm_s";
 export function sessionCookie(token, req) {
   const secure = new URL(req.url).protocol === "https:" ? "; Secure" : "";
-  return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax${secure}`;
+  return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MAX_HOURS * 3600}${secure}`;
 }
 export const clearCookie = () => `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 function readCookie(req) {

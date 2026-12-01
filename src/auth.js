@@ -1,5 +1,6 @@
 // Accounts: customers (homeowners and businesses), contractors, and The Door Men's own staff (admin).
-import { fail, form, clean, checkEmail, hashPassword, sameHash, checkPasswordStrength, createSession, sessionCookie, clearCookie, redirect, audit, rateLimit, sha256 } from "./lib.js";
+import { fail, form, clean, checkEmail, hashPassword, sameHash, checkPasswordStrength, createSession, sessionCookie, clearCookie, redirect, audit, rateLimit, sha256, randomToken, siteUrl } from "./lib.js";
+import { notify } from "./notify.js";
 import { page, html, headline } from "./html.js";
 
 export const TRADES = ["General renovation", "Plumbing", "Electrical", "HVAC and furnace", "Roofing", "Flooring and tile", "Painting", "Drywall", "Carpentry and framing", "Windows and doors", "Concrete", "Landscaping", "Fencing and decks", "Kitchens and cabinets", "Basement development", "Handyman", "Snow removal", "Junk removal", "Cleaning", "Commercial fit-out", "Other"];
@@ -22,6 +23,7 @@ export function signinPage({ error = null, next = "" } = {}) {
       ${field("Password", html`<input name="password" type="password" autocomplete="current-password" required>`)}
       <button class="btn solid" type="submit">Sign in</button>
     </form>
+    <p class="fine"><a href="/forgot">Forgot your password?</a></p>
     <p class="fine">New here? <a href="/signup?as=customer">Post a job</a> or <a href="/signup?as=contractor">join as a contractor</a>.</p>
   </section>` });
 }
@@ -46,6 +48,21 @@ export function signupPage(as = "customer", { error = null, vals = {} } = {}) {
     </form>
     <p class="fine">Already have an account? <a href="/signin">Sign in</a>.</p>
   </section>` });
+}
+
+/** Create a customer account from posted fields (used when a visitor posts their first job). Returns the new user. */
+export async function createCustomer(env, req, f) {
+  await rateLimit(env, req, "signup", 10, 60);
+  const name = clean(f.name, 100); if (!name) fail(400, "Add your name.");
+  const email = checkEmail(f.email);
+  checkPasswordStrength(f.password);
+  if (!f.terms) fail(400, "Please agree to the terms to continue.");
+  if (await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first()) fail(400, "There's already an account with that email. Sign in first, then post your job.");
+  const { hash, salt } = await hashPassword(f.password);
+  const r = await env.DB.prepare("INSERT INTO users (role, name, email, phone, pw_hash, pw_salt, customer_kind) VALUES ('customer',?,?,?,?,?,?)")
+    .bind(name, email, clean(f.phone, 40), hash, salt, f.customer_kind === "business" ? "business" : "home").run();
+  await audit(env, { id: r.meta.last_row_id }, null, "signup", "customer", req);
+  return env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(r.meta.last_row_id).first();
 }
 
 export async function signup(req, env) {
@@ -103,4 +120,55 @@ export async function setup(req, env) {
   const { hash, salt } = await hashPassword(f.password);
   await env.DB.prepare("INSERT INTO users (role, name, email, pw_hash, pw_salt) VALUES ('admin',?,?,?,?)").bind(clean(f.name, 100) || "The Door Men", checkEmail(f.email), hash, salt).run();
   return redirect("/signin");
+}
+
+// ---------- forgot password ----------
+export function forgotPage({ sent = false, error = null } = {}) {
+  return page({ title: "Forgot password", body: html`<section class="card narrow stack">${headline(sent ? "Check your email" : "Forgot your password?")}
+    ${sent ? html`<p>If there's an account with that email, a link to choose a new password is on its way. It works for one hour.</p><p class="fine">No email after a few minutes? Check spam, or call our office at 587-487-8518 and we'll send you a link.</p>`
+    : html`${error ? html`<p class="err">${error}</p>` : ""}<form method="post" action="/forgot" class="stack"><label class="field">Your email<input name="email" type="email" autocomplete="email" required></label><button class="btn solid" type="submit">Send me a link</button></form>`}
+  </section>` });
+}
+export async function makeResetLink(env, req, userId) {
+  const token = randomToken(32);
+  await env.DB.prepare("INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?,?,datetime('now','+1 hour'))").bind(await sha256(token), userId).run();
+  return `${siteUrl(env, req)}/reset/${token}`;
+}
+export async function forgot(req, env) {
+  const f = await form(req);
+  await rateLimit(env, req, "forgot", 5, 30);
+  await audit(env, null, null, "forgot", null, req);
+  const email = clean(f.email, 200)?.toLowerCase();
+  const u = email && await env.DB.prepare("SELECT id FROM users WHERE email = ? AND status = 'active'").bind(email).first();
+  if (u) {
+    const link = await makeResetLink(env, req, u.id);
+    // emailed when a sending service is on; the office can also send a link from the desk
+    await notify(env, u.id, { text: "Choose a new password with this link. It works for one hour.", link: new URL(link).pathname });
+  }
+  return forgotPage({ sent: true });
+}
+async function resetRow(env, token) {
+  if (!/^[a-f0-9]{64}$/.test(token)) return null;
+  return env.DB.prepare("SELECT * FROM password_resets WHERE token_hash = ? AND used_at IS NULL AND expires_at > datetime('now')").bind(await sha256(token)).first();
+}
+export async function resetPage(env, token, error = null) {
+  if (!(await resetRow(env, token))) return page({ title: "Link expired", status: 400, body: html`<section class="card narrow stack">${headline("That link has expired")}<p>Links work once, for one hour.</p><p><a class="btn" href="/forgot">Send a new one</a></p></section>` });
+  return page({ title: "New password", body: html`<section class="card narrow stack">${headline("Choose a new password")}${error ? html`<p class="err">${error}</p>` : ""}
+    <form method="post" action="/reset/${token}" class="stack"><label class="field">New password (10+ characters, a letter and a number)<input name="password" type="password" autocomplete="new-password" required minlength="10"></label><button class="btn hi" type="submit">Save and sign in</button></form></section>` });
+}
+export async function reset(req, env, token) {
+  const row = await resetRow(env, token);
+  if (!row) return resetPage(env, token);
+  const f = await form(req);
+  try { checkPasswordStrength(f.password); } catch (e) { return resetPage(env, token, e.message); }
+  const { hash, salt } = await hashPassword(f.password);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET pw_hash = ?, pw_salt = ? WHERE id = ?").bind(hash, salt, row.user_id),
+    env.DB.prepare("UPDATE password_resets SET used_at = datetime('now') WHERE token_hash = ?").bind(row.token_hash),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(row.user_id),
+  ]);
+  await audit(env, { id: row.user_id }, null, "password_reset", null, req);
+  const tok = await createSession(env, { id: row.user_id });
+  const u = await env.DB.prepare("SELECT role FROM users WHERE id = ?").bind(row.user_id).first();
+  return redirect(u.role === "admin" ? "/desk" : "/my", { "set-cookie": sessionCookie(tok, req) });
 }

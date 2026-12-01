@@ -25,7 +25,7 @@ export async function roleOn(env, user, job) {
     if ((await awardedContractor(env, job)) === user.id) return "contractor";
     if (job.status === "open") {
       const c = await env.DB.prepare("SELECT status FROM contractors WHERE user_id = ?").bind(user.id).first();
-      if (c && c.status === "approved") return "bidder";
+      if (c && (c.status === "approved" || c.status === "applied")) return "bidder";   // applied: can look and ask, bids once vetted
       const mine = await env.DB.prepare("SELECT id FROM bids WHERE job_id = ? AND contractor_id = ?").bind(job.id, user.id).first();
       if (mine) return "bidder";
     }

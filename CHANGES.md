@@ -1,5 +1,29 @@
 # Changes
 
+## 2026-12-01: easier to use
+
+From a walk through the site looking for what makes it hard or discouraging to use.
+
+- Updates: everything someone needs to act on (new bid, award, signatures, funded, done, approved, paid, tickets,
+  questions, vetting, messages on the job) shows in an Updates list with a count in the menu, and is emailed through
+  Resend, the same way Possession Day sends mail, once `RESEND_API_KEY` and `MAIL_FROM` are set. Messages work like
+  the XenoBridge chats: the other side hears about it and replies in the loop, so the record stays on the job.
+  Approved trades hear about new jobs in their trade.
+- Signing in lasts 30 days (or 14 days without a visit) instead of ending when the browser closes.
+- Forgot password: a one-hour link, used once. The desk can make a link for someone who calls in.
+- A visitor can post a job and make their account in the same form.
+- The bid form keeps everything typed when something's missing; stage names start blank, with hints.
+- Bidders ask questions before bidding; the customer's answers show to every bidder, never who asked.
+- Customers can change the job, give it 7 more days, or cancel it while it takes bids. Bids close on the date.
+- A finished stage gets reminders on day 3 and 6 and is approved automatically on day 7 unless a ticket is open.
+  The agreement says so (new agreements only). A daily run (cron, 9 AM Edmonton) does this.
+- Contractors are told when an approved stage waits on payouts, and it's paid the moment they connect.
+- After a stage is approved the customer is prompted to fund the next one; the contractor can ask them to (once a day).
+- Signing takes any full name (a business can sign as the person with authority); the account is shown beside it.
+- Contractor cards show years in business and "New here" until their first review.
+- Contractors waiting for vetting can open jobs and ask questions; they can bid once approved.
+- New database tables: `migrations/0002_ease.sql` (notifications, password links, questions, reminders).
+
 ## 2026-12-01: first version
 
 Built from the platform brief (Chrys's shared conversation, Sep 29) for an Alberta launch, Edmonton first.
@@ -20,7 +44,7 @@ Built from the platform brief (Chrys's shared conversation, Sep 29) for an Alber
 - Reviews from both sides close the loop. Desk: what needs you today, vetting, reports (7 days, 30 days, 12 months
   against the period before).
 
-Not built yet: email and text notifications (nothing is sent yet; everything shows in the app), automatic reminders
+Not built yet: text-message notifications, automatic reminders
 for expiring insurance, R2 storage for big files, a real trust account for stages longer than about 30 days, the
 contractor and trade-business contact list and marketing funnel, pitch decks, SEO pages, and the legal review of the
 agreement and privacy wording.

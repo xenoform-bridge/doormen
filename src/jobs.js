@@ -1,11 +1,13 @@
 // Jobs: the public start page, posting a job with photos, the contractor job board, "My jobs", and the job page
 // that holds everything (bids, agreement, money, the loop, contacts, tickets, reviews).
-import { fail, form, clean, audit, redirect, randomToken } from "./lib.js";
+import { fail, form, clean, audit, redirect, randomToken, createSession, sessionCookie } from "./lib.js";
 import { page, html, raw, headline, money, tag } from "./html.js";
-import { TRADES } from "./auth.js";
+import { TRADES, createCustomer } from "./auth.js";
 import { jobById, roleOn, mustRole } from "./access.js";
 import { saveUploads, listFiles } from "./files.js";
-import { bidsFor, bidForm, compareBids } from "./bids.js";
+import { bidsFor, bidForm, compareBids, biddingClosed } from "./bids.js";
+import { questionsSection, manageSection } from "./jobtools.js";
+import { notify } from "./notify.js";
 import { currentAgreement, agreementSection } from "./agreement.js";
 import { stagesOf, moneySection } from "./money.js";
 import { loopSection } from "./loop.js";
@@ -82,6 +84,12 @@ export function newJobPage(user, { error = null, vals = {} } = {}) {
       <div class="two"><label class="field">Budget, if you have one<select name="budget"><option value="">Not sure</option>${["Under $1,000", "$1,000 to $5,000", "$5,000 to $15,000", "$15,000 to $50,000", "$50,000 to $150,000", "Over $150,000"].map((b) => html`<option${b === vals.budget ? raw(" selected") : ""}>${b}</option>`)}</select></label>
         <label class="field">When<select name="timing">${["As soon as possible", "Within a month", "In 1 to 3 months", "Just getting prices"].map((b) => html`<option${b === vals.timing ? raw(" selected") : ""}>${b}</option>`)}</select></label></div>
       <label class="field">Bids close in<select name="days"><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option></select></label>
+      ${user ? "" : html`<div class="stack acct"><h3>Your account, so you can see the bids</h3>
+        <div class="two"><label class="field">Your name<input name="name" autocomplete="name" required value="${vals.name || ""}"></label><label class="field">This is for<select name="customer_kind"><option value="home">My home</option><option value="business"${vals.customer_kind === "business" ? raw(" selected") : ""}>A business or building</option></select></label></div>
+        <div class="two"><label class="field">Email<input name="email" type="email" autocomplete="email" required value="${vals.email || ""}"></label><label class="field">Phone (only the contractor you pick sees it)<input name="phone" type="tel" autocomplete="tel" value="${vals.phone || ""}"></label></div>
+        <label class="field">Choose a password (10+ characters, a letter and a number)<input name="password" type="password" autocomplete="new-password" required minlength="10"></label>
+        <label class="check"><input type="checkbox" name="terms" required> <span>I agree to the <a href="/privacy" target="_blank">privacy notice and terms</a>, and that The Door Men keeps a record of messages on each job.</span></label>
+        <p class="fine">Already have an account? <a href="/signin?next=/jobs/new">Sign in</a> first.</p></div>`}
       <button class="btn hi" type="submit">Post my job</button>
     </form></section>` });
 }
@@ -89,9 +97,14 @@ export function newJobPage(user, { error = null, vals = {} } = {}) {
 export async function createJob(req, env, user) {
   const fd = await req.formData();
   const vals = Object.fromEntries([...fd.entries()].filter(([, v]) => typeof v === "string"));
+  let cookie = null;
   try {
     const title = clean(vals.title, 100), desc = clean(vals.description, 4000), area = clean(vals.area, 100);
     if (!title || !desc || !area) fail(400, "Add a title, a description and the neighbourhood.");
+    if (!user) {   // a visitor: make their account with the job, in one go
+      user = await createCustomer(env, req, vals);
+      cookie = sessionCookie(await createSession(env, user), req);
+    }
     const trade = TRADES.includes(vals.trade) ? vals.trade : "Other";
     const days = [3, 7, 14].includes(Number(vals.days)) ? Number(vals.days) : 7;
     const r = await env.DB.prepare("INSERT INTO jobs (ref, customer_id, title, trade, description, address, area, budget, timing, kind, bids_close_at) VALUES (?,?,?,?,?,?,?,?,?,?, datetime('now', ?))")
@@ -99,9 +112,12 @@ export async function createJob(req, env, user) {
     const id = r.meta.last_row_id;
     await saveUploads(env, req, fd, { user, jobId: id, kind: "photo", max: 12 });
     await audit(env, user, id, "job_posted", trade, req);
-    return redirect(`/jobs/${id}?posted=1`);
+    const trades = (await env.DB.prepare("SELECT user_id FROM contractors WHERE status = 'approved' AND (',' || trades || ',') LIKE ? LIMIT 200").bind(`%,${trade},%`).all()).results;
+    for (const t of trades) await notify(env, t.user_id, { jobId: id, text: `New ${trade.toLowerCase()} job in ${area}: ${title}. Bids close in ${days} days.`, link: `/jobs/${id}` });
+    return redirect(`/jobs/${id}?posted=1`, cookie ? { "set-cookie": cookie } : {});
   } catch (e) {
-    if (e.status && e.status < 500) return newJobPage(user, { error: e.message, vals });
+    delete vals.password;
+    if (e.status && e.status < 500) return newJobPage(user, { error: e.message + (user ? "" : " Your photos need choosing again."), vals });
     throw e;
   }
 }
@@ -134,7 +150,11 @@ export async function workBoard(env, user, q) {
   const mine = c.trades.split(",").filter(Boolean);
   const trade = q.get("trade") || "";
   const list = trade ? [trade] : mine;
-  const rows = (await env.DB.prepare(`SELECT j.*, (SELECT COUNT(*) FROM bids b WHERE b.job_id = j.id AND b.status != 'withdrawn') nbids, (SELECT id FROM files f WHERE f.job_id = j.id AND f.kind = 'photo' ORDER BY id LIMIT 1) photo, (SELECT total_cents FROM bids b WHERE b.job_id = j.id AND b.contractor_id = ?) mybid FROM jobs j WHERE j.status = 'open' ${list.length ? `AND j.trade IN (${list.map(() => "?").join(",")})` : ""} ORDER BY j.id DESC LIMIT 100`).bind(user.id, ...list).all()).results;
+  const rows = (await env.DB.prepare(`SELECT j.*, (SELECT COUNT(*) FROM bids b WHERE b.job_id = j.id AND b.status != 'withdrawn') nbids, (SELECT id FROM files f WHERE f.job_id = j.id AND f.kind = 'photo' ORDER BY id LIMIT 1) photo, (SELECT total_cents FROM bids b WHERE b.job_id = j.id AND b.contractor_id = ?) mybid FROM jobs j WHERE j.status = 'open' AND (j.bids_close_at IS NULL OR j.bids_close_at > datetime('now')) ${list.length ? `AND j.trade IN (${list.map(() => "?").join(",")})` : ""} ORDER BY j.id DESC LIMIT 100`).bind(user.id, ...list).all()).results;
+  // jobs in the areas the contractor covers come first
+  const areas = String(c.areas || "").toLowerCase().split(",").map((a) => a.trim()).filter(Boolean);
+  const near = (j) => areas.some((a) => String(j.area).toLowerCase().includes(a)) ? 0 : 1;
+  rows.sort((a, b) => near(a) - near(b) || b.id - a.id);
   return page({ user, title: "Find work", body: html`<p class="label">${c.business}</p>${headline("Jobs taking bids")}
     ${c.status !== "approved" ? html`<div class="notice">You can look, but you can bid once we've vetted you. <a href="/profile">Send your checks</a>.</div>` : ""}
     <form class="chips" method="get"><select name="trade" data-autosubmit><option value="">My trades</option>${TRADES.map((t) => html`<option${t === trade ? raw(" selected") : ""}>${t}</option>`)}</select></form>
@@ -142,7 +162,7 @@ export async function workBoard(env, user, q) {
 }
 
 // ---------- the job page ----------
-export async function jobPage(env, user, id, q) {
+export async function jobPage(env, user, id, q, { bidError = null, bidDraft = null } = {}) {
   const job = await jobById(env, id);
   const role = await roleOn(env, user, job);
   if (!role) fail(user ? 404 : 401, user ? "We couldn't find that job." : "Please sign in to see this job.");
@@ -169,7 +189,14 @@ export async function jobPage(env, user, id, q) {
     ${role === "customer" && ["open", "awarded", "active"].includes(job.status) ? html`<form method="post" action="/jobs/${job.id}/photos" enctype="multipart/form-data" class="inline"><label class="btn sm ghost"><input type="file" name="photos" accept="image/*" capture="environment" multiple data-shrink data-autosubmit>Add photos</label></form>` : ""}
   </section>`);
 
-  if (role === "bidder") add("bids", "Your bid", html`<div id="bids">${mine && mine.status === "submitted" ? html`<div class="notice">Your bid of <b>${money(mine.total_cents)}</b> is in. You can change it until the customer chooses. <form method="post" action="/jobs/${job.id}/withdraw" class="inline"><button class="btn sm ghost" type="submit">Withdraw</button></form></div>` : ""}${job.status === "open" ? bidForm(job, mine && mine.status !== "withdrawn" ? mine : null) : ""}</div>`);
+  add("manage", "Manage", manageSection(job, role, bids.filter((b) => b.status === "submitted").length));
+  add("questions", "Questions", await questionsSection(env, job, role));
+  if (role === "bidder") {
+    const vetted = (await env.DB.prepare("SELECT status FROM contractors WHERE user_id = ?").bind(user.id).first())?.status === "approved";
+    const closed = biddingClosed(job);
+    add("bids", "Your bid", html`<div id="bids">${mine && mine.status === "submitted" ? html`<div class="notice">Your bid of <b>${money(mine.total_cents)}</b> is in. You can change it until the customer chooses. <form method="post" action="/jobs/${job.id}/withdraw" class="inline"><button class="btn sm ghost" type="submit">Withdraw</button></form></div>` : ""}
+      ${job.status !== "open" ? "" : !vetted ? html`<div class="notice">You can bid once our office has vetted you. <a href="/profile">Send your checks</a>.</div>` : closed ? html`<div class="notice">Bidding on this job has closed.</div>` : bidForm(job, mine && mine.status !== "withdrawn" ? mine : null, { error: bidError, draft: bidDraft })}</div>`);
+  }
   if ((role === "customer" || role === "admin") && (job.status === "open" || bids.length)) add("bids", `Bids (${bids.filter((b) => b.status !== "withdrawn").length})`, html`<section id="bids" class="stack"><h2>Bids</h2>${await compareBids(env, job, bids)}</section>`);
   if (a) add("agreement", "Agreement", agreementSection(job, a, role, user));
   if (ms.length && role !== "bidder") add("money", "Money", moneySection(env, job, ms, role, photos));

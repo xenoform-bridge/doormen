@@ -25,9 +25,10 @@ const FONTS = "https://fonts.googleapis.com/css2?family=Archivo+Black&family=Int
 function navFor(user) {
   if (!user) return html`<a href="/jobs/new">Post a job</a><a href="/for-trades">For trades</a><a class="btn sm solid" href="/signin">Sign in</a>`;
   const out = html`<form method="post" action="/signout" class="inline"><button class="btn sm ghost" type="submit">Sign out</button></form>`;
-  if (user.role === "admin") return html`<a href="/desk">Desk</a><a href="/desk/tickets">Tickets</a><a href="/desk/trades">Trades</a><a href="/desk/reports">Reports</a>${out}`;
-  if (user.role === "contractor") return html`<a href="/work">Find work</a><a href="/my">My jobs</a><a href="/profile">Profile</a>${out}`;
-  return html`<a href="/jobs/new">Post a job</a><a href="/my">My jobs</a>${out}`;
+  const up = html`<a href="/updates" class="updates-link">Updates${user.unread ? html` <span class="count">${user.unread}</span>` : ""}</a>`;
+  if (user.role === "admin") return html`${up}<a href="/desk">Desk</a><a href="/desk/tickets">Tickets</a><a href="/desk/trades">Trades</a><a href="/desk/reports">Reports</a>${out}`;
+  if (user.role === "contractor") return html`${up}<a href="/work">Find work</a><a href="/my">My jobs</a><a href="/profile">Profile</a>${out}`;
+  return html`${up}<a href="/jobs/new">Post a job</a><a href="/my">My jobs</a>${out}`;
 }
 
 export function page({ title, body, user = null, status = 200, headers = {}, bare = false }) {
@@ -48,7 +49,7 @@ export function page({ title, body, user = null, status = 200, headers = {}, bar
 <body>
 ${bare ? "" : html`<header class="top"><div class="wrap">
   <a class="brand" href="${user ? (user.role === "admin" ? "/desk" : "/my") : "/"}"><span class="mark" aria-hidden="true"></span><b>The Door Men</b></a>
-  <button class="menubtn" type="button" data-menu aria-label="Menu" aria-expanded="false"><span></span></button>
+  ${user && user.unread ? html`<a class="bell" href="/updates" aria-label="${user.unread} new updates">${user.unread}</a>` : ""}<button class="menubtn" type="button" data-menu aria-label="Menu" aria-expanded="false"><span></span></button>
   <nav class="menu" id="menu">${navFor(user)}</nav>
 </div></header>`}
 <main class="wrap">${body}</main>

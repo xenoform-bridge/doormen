@@ -3,6 +3,7 @@
 import { fail, form, clean, audit, redirect } from "./lib.js";
 import { html, raw, seat, seatKey } from "./html.js";
 import { jobById, mustRole } from "./access.js";
+import { notifyParties, notifyDesk } from "./notify.js";
 
 export const CONTACT_ROLES = ["Project manager", "Site lead", "Plumber", "Electrician", "HVAC", "Permits", "Engineer", "Inspector", "Tile supplier", "Building supply", "Cabinet maker", "Painter", "Disposal", "Other"];
 
@@ -43,6 +44,13 @@ export async function postMessage(req, env, user, jobId) {
   const ch = channelsFor(role).includes(f.ch) ? f.ch : "all";
   const body = clean(f.body, 2000); if (!body) fail(400, "Write a message first.");
   await env.DB.prepare("INSERT INTO messages (job_id, channel, user_id, body) VALUES (?,?,?,?)").bind(job.id, ch, user.id, body).run();
+  // Like the XenoBridge chats: the other side hears about it (Updates, and email once it's on), and replies in the loop
+  const who = role === "admin" ? "The Door Men" : role === "customer" ? "The customer" : "The contractor";
+  const text = `${who} wrote on ${job.title}: ${body.length > 140 ? body.slice(0, 137) + "..." : body}`;
+  const link = `/jobs/${job.id}?ch=${ch}#loop`;
+  if (ch === "all") await notifyParties(env, job, text, { except: user.id, link });
+  else if (role === "admin") await notifyParties(env, job, text, { to: [ch], link });
+  if (role !== "admin" && ch !== "all") await notifyDesk(env, text, link);
   return redirect(`/jobs/${job.id}?ch=${ch}#loop`);
 }
 

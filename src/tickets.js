@@ -9,6 +9,8 @@ import { stagesOf } from "./money.js";
 import { changeFee } from "./fees.js";
 import { currentAgreement } from "./agreement.js";
 
+import { notifyParties, notifyDesk } from "./notify.js";
+
 export const KINDS = { scope_change: "Change the scope or price", delay: "A delay or schedule change", quality: "Work quality", payment: "Payment or a stage", disagreement: "Something else we disagree on" };
 
 export async function ticketsFor(env, jobId) {
@@ -64,6 +66,8 @@ export async function openTicket(req, env, user, jobId, ctx) {
   if (stage) await env.DB.prepare("UPDATE milestones SET status = 'disputed' WHERE id = ? AND status IN ('funded','submitted')").bind(stage).run();
   await env.DB.prepare("INSERT INTO messages (job_id, channel, user_id, body) VALUES (?, 'all', ?, ?)").bind(job.id, user.id, `Opened ticket #${id}: ${KINDS[kind]}. The Door Men will review it and send a proposal to both sides.`).run();
   await audit(env, user, job.id, "ticket_opened", `#${id} ${kind}`, req);
+  await notifyDesk(env, `New ticket #${id} on ${job.ref}: ${KINDS[kind]}. Claude is drafting a resolution for you to check.`, `/tickets/${id}`);
+  await notifyParties(env, job, `The ${role} opened ticket #${id} on ${job.title}: ${KINDS[kind]}. The Door Men will send a proposal to both of you.`, { except: user.id, link: `/tickets/${id}` });
   // Claude picks it up right away; the owner still approves before anyone sees it
   const work = draft(env, id).catch((e) => console.log("draft failed", e && e.message));
   if (ctx && ctx.waitUntil) ctx.waitUntil(work); else await work;
@@ -178,6 +182,7 @@ export async function sendResolution(req, env, user, id) {
     env.DB.prepare("INSERT INTO messages (job_id, channel, user_id, body) VALUES (?, 'all', ?, ?)").bind(t.job_id, user.id, `The Door Men sent a proposal on ticket #${t.id}. Please read it and accept or decline.`),
   ]);
   await audit(env, user, t.job_id, "resolution_sent", `#${t.id}`, req);
+  await notifyParties(env, await jobById(env, t.job_id), `The Door Men sent a proposal on ticket #${t.id}. Read it and accept or decline.`, { link: `/tickets/${t.id}` });
   return redirect(`/tickets/${t.id}`);
 }
 
@@ -194,9 +199,13 @@ export async function answer(req, env, user, id) {
   const answers = (await env.DB.prepare("SELECT * FROM ticket_answers WHERE ticket_id = ?").bind(t.id).all()).results;
   if (answers.some((a) => a.answer === "decline")) {
     await env.DB.prepare("UPDATE tickets SET status = 'declined' WHERE id = ? AND status = 'sent'").bind(t.id).run();
+    await notifyDesk(env, `The ${role} declined the proposal on ticket #${t.id} (${job.ref}).`, `/tickets/${t.id}`);
   } else if (answers.length === 2) {
     const r = await env.DB.prepare("UPDATE tickets SET status = 'agreed' WHERE id = ? AND status = 'sent'").bind(t.id).run();
-    if (r.meta.changes) await applyResolution(env, t, job);
+    if (r.meta.changes) {
+      await applyResolution(env, t, job);
+      await notifyParties(env, job, `Both sides accepted ticket #${t.id}. It's now part of the agreement.`, { link: `/tickets/${t.id}` });
+    }
   }
   return redirect(`/tickets/${t.id}`);
 }

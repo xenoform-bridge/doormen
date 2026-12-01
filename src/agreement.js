@@ -9,6 +9,8 @@ import { html, money, headline } from "./html.js";
 import { jobById, mustRole } from "./access.js";
 import { contractorRow } from "./contractors.js";
 import { MAX_MILESTONE_DAYS } from "./fees.js";
+import { notifyParties } from "./notify.js";
+import { AUTO_APPROVE_DAYS as AUTO_DAYS } from "./money.js";
 
 export function agreementText({ job, customer, contractor, bid, stages, date }) {
   const lines = [
@@ -32,6 +34,8 @@ export function agreementText({ job, customer, contractor, bid, stages, date }) 
     `The Customer funds each stage through The Door Men before that stage starts. The Door Men holds the money and`,
     `releases it to the Contractor when the Customer approves the stage as done, or as a resolution both sides accept`,
     `says. Each stage is planned to take no more than about ${MAX_MILESTONE_DAYS} days. Nothing is paid in cash or outside the platform.`,
+    `When the Contractor marks a stage done, the Customer approves it or opens a ticket within ${AUTO_DAYS} days. If the Customer`,
+    `does neither, the stage is approved and released automatically after ${AUTO_DAYS} days.`,
     ``,
     `3. CHANGES TO THE SCOPE`,
     `The scope and price change only by a written change ticket in The Door Men app that both the Customer and the`,
@@ -71,7 +75,7 @@ export async function createAgreement(env, job) {
 export async function currentAgreement(env, jobId) {
   const a = await env.DB.prepare("SELECT * FROM agreements WHERE job_id = ? ORDER BY version DESC LIMIT 1").bind(jobId).first();
   if (!a) return null;
-  a.sigs = (await env.DB.prepare("SELECT * FROM signatures WHERE agreement_id = ?").bind(a.id).all()).results;
+  a.sigs = (await env.DB.prepare("SELECT s.*, u.name account_name FROM signatures s JOIN users u ON u.id = s.user_id WHERE s.agreement_id = ?").bind(a.id).all()).results;
   return a;
 }
 
@@ -81,12 +85,12 @@ export function agreementSection(job, a, role, user) {
   const mine = (role === "customer" || role === "contractor") && !signed(role);
   return html`<section class="card stack" id="agreement">
     <h2>Agreement</h2>
-    <p>${["customer", "contractor"].map((p) => { const s = signed(p); return html`<span class="sig ${s ? "ok" : ""}">${p === "customer" ? "Customer" : "Contractor"}: ${s ? html`signed by ${s.typed_name}, ${s.signed_at.slice(0, 16).replace("T", " ")}` : "not signed yet"}</span> `; })}</p>
+    <p>${["customer", "contractor"].map((p) => { const s = signed(p); return html`<span class="sig ${s ? "ok" : ""}">${p === "customer" ? "Customer" : "Contractor"}: ${s ? html`signed by ${s.typed_name}${s.account_name && s.account_name.toLowerCase() !== s.typed_name.toLowerCase() ? ` (account: ${s.account_name})` : ""}, ${s.signed_at.slice(0, 16).replace("T", " ")}` : "not signed yet"}</span> `; })}</p>
     <pre class="agreement">${a.body}</pre>
     <p class="fine">Fingerprint (SHA-256): <code>${a.body_sha256}</code></p>
     ${mine ? html`<form method="post" action="/jobs/${job.id}/sign" class="stack signbox">
       <input type="hidden" name="sha" value="${a.body_sha256}">
-      <label class="field">Type your full name to sign<input name="typed" required autocomplete="name" value="" placeholder="${user.name}"></label>
+      <label class="field">Type your full name to sign<input name="typed" required autocomplete="name" value="${user.name}"></label>
       <label class="check"><input type="checkbox" name="agree" required> <span>I have read this agreement and I sign it electronically.</span></label>
       <button class="btn hi" type="submit">Sign the agreement</button>
     </form>` : ""}
@@ -102,7 +106,8 @@ export async function sign(req, env, user, jobId) {
   if (!f.agree) fail(400, "Tick the box to confirm you're signing.");
   if (f.sha !== a.body_sha256) fail(409, "The agreement changed since you opened it. Please read it again.");
   const typed = clean(f.typed, 120);
-  if (!typed || typed.replace(/\s+/g, " ").toLowerCase() !== user.name.replace(/\s+/g, " ").toLowerCase()) fail(400, `Type your name exactly as it is on your account: ${user.name}.`);
+  // Any full name works (a business account may sign as the person with authority). The account and the typed name are both kept.
+  if (!typed || typed.replace(/[^\p{L}]/gu, "").length < 2) fail(400, "Type your full name to sign.");
   await env.DB.prepare("INSERT OR IGNORE INTO signatures (agreement_id, user_id, party, typed_name, body_sha256, ip, user_agent) VALUES (?,?,?,?,?,?,?)")
     .bind(a.id, user.id, role, typed, a.body_sha256, ip(req), (req.headers.get("user-agent") || "").slice(0, 200)).run();
   await audit(env, user, job.id, "signed", role, req);
@@ -110,6 +115,9 @@ export async function sign(req, env, user, jobId) {
   if (n.n >= 2) {
     await env.DB.prepare("UPDATE jobs SET status = 'active' WHERE id = ? AND status = 'awarded'").bind(job.id).run();
     await env.DB.prepare("INSERT INTO messages (job_id, channel, user_id, body) VALUES (?, 'all', ?, ?)").bind(job.id, user.id, "Both sides signed the agreement. The customer can now fund stage 1.").run();
+    await notifyParties(env, job, `Both sides signed the agreement for ${job.title}. Next: the customer funds stage 1.`, { except: user.id, link: `/jobs/${job.id}#money` });
+  } else {
+    await notifyParties(env, job, `The ${role} signed the agreement for ${job.title}. Read it and sign to get started.`, { except: user.id, link: `/jobs/${job.id}#agreement` });
   }
   return redirect(`/jobs/${job.id}#agreement`);
 }

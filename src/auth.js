@@ -143,7 +143,7 @@ export async function forgot(req, env) {
   if (u) {
     const link = await makeResetLink(env, req, u.id);
     // emailed when a sending service is on; the office can also send a link from the desk
-    await notify(env, u.id, { text: "Choose a new password with this link. It works for one hour.", link: new URL(link).pathname });
+    await notify(env, u.id, { text: "Choose a new password with this link. It works for one hour.", link: new URL(link).pathname, account: true });
   }
   return forgotPage({ sent: true });
 }

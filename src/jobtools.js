@@ -1,6 +1,6 @@
 // Before a job is awarded: questions from bidders (answered for every bidder to see, never saying who asked),
 // and the customer's own controls: change the job, give it more time, or cancel it.
-import { fail, form, clean, audit, redirect } from "./lib.js";
+import { fail, form, clean, audit, redirect, when } from "./lib.js";
 import { page, html, raw, headline } from "./html.js";
 import { TRADES } from "./auth.js";
 import { jobById, mustRole } from "./access.js";
@@ -43,7 +43,7 @@ export async function answerQuestion(req, env, user, id) {
   const a = clean(f.answer, 1000); if (!a) fail(400, "Write your answer first.");
   await env.DB.prepare("UPDATE job_questions SET answer = ?, answered_at = datetime('now') WHERE id = ?").bind(a, q.id).run();
   await audit(env, user, job.id, "question_answered", String(q.id), req);
-  for (const cid of await bidderIds(env, job.id)) await notify(env, cid, { jobId: job.id, text: `The customer answered a question on ${job.title}.`, link: `/jobs/${job.id}#questions` });
+  for (const cid of await bidderIds(env, job.id)) await notify(env, cid, { jobId: job.id, text: `The customer answered a question on ${job.title}.`, link: `/jobs/${job.id}#questions`, chatty: true });
   return redirect(`/jobs/${job.id}#questions`);
 }
 
@@ -56,7 +56,7 @@ export function manageSection(job, role, nbids) {
     <div class="chips"><a class="btn sm" href="/jobs/${job.id}/edit">Change the job</a>
       <form method="post" action="/jobs/${job.id}/extend" class="inline"><button class="btn sm ghost" type="submit">Give it 7 more days</button></form>
       <form method="post" action="/jobs/${job.id}/cancel" class="inline"><button class="btn sm ghost" type="submit" data-confirm="Cancel this job? Bidders are told it's no longer available.">Cancel the job</button></form></div>
-    <p class="fine">Bids close ${String(job.bids_close_at || "").slice(0, 10)}.</p>
+    <p class="fine">Bids close ${when(job.bids_close_at)}.</p>
   </section>`;
 }
 

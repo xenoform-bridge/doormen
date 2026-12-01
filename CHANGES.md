@@ -1,5 +1,20 @@
 # Changes
 
+## 2026-12-01: second pass, easier still
+
+- Every job opens with "Your next step": one line saying what this person should do now, with the button.
+- Dates and times read in words, in Edmonton time ("Sun, Dec 6, 9:04 PM"), not "2026-12-06 04:04".
+- The agreement has an "In plain words" summary on top; the full text you sign is underneath.
+- Comparing two or more bids starts with a side-by-side table: price, start, days, warranty, reviews, checks.
+- Fixed things that looked broken: unreadable "On hold" label, big empty trade checkboxes, the tiny trades filter,
+  stage names cut off on the bid form, cut-off chat tabs, the big grey box for jobs without photos.
+- Clearer: tickets show "With The Door Men" to customers and contractors; contacts get Call and Email buttons (no
+  Message button that only jumped to the group chat); approved checks no longer also say "needed".
+- Add to home screen: an install bar on My jobs, Find work and Updates (Android prompt, iPhone Share tip), with
+  home-screen icons. Nothing about jobs is stored on the phone.
+- Email choices on the Updates page: everything, only what needs me (no chat or new-job emails), or nothing.
+  Password links are always emailed. New table: `migrations/0003_email_choice.sql`.
+
 ## 2026-12-01: easier to use
 
 From a walk through the site looking for what makes it hard or discouraging to use.

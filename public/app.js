@@ -12,7 +12,7 @@
     const b = e.target.closest("[data-confirm]");
     if (b && !window.confirm(b.getAttribute("data-confirm"))) e.preventDefault();
   });
-  $$("select[data-autosubmit]").forEach((el) => el.addEventListener("change", () => el.form && el.form.requestSubmit()));
+  $$("select[data-autosubmit], input[type=radio][data-autosubmit]").forEach((el) => el.addEventListener("change", () => el.form && el.form.requestSubmit()));
   $$("[data-autoscroll]").forEach((el) => { el.scrollTop = el.scrollHeight; });
 
   // Photos: shrink on the phone before upload (max 1600 px, JPEG), keep the camera's orientation, show previews
@@ -56,5 +56,20 @@
     bf.addEventListener("input", calc); calc();
     const more = bf.querySelector("[data-morestages]");
     if (more) more.addEventListener("click", () => { const h = bf.querySelector(".stage.more"); if (h) h.classList.remove("more"); if (!bf.querySelector(".stage.more")) more.hidden = true; });
+  }
+
+  // Add to home screen: Android/Chrome shows its own prompt from our button; iPhone gets the Share-menu tip.
+  // Dismissing hides it on this phone (remembered on the phone only).
+  const bar = document.querySelector("[data-install]");
+  const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  let dismissed = false; try { dismissed = localStorage.getItem("dm-install") === "no"; } catch (e) {}
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  if (bar && !standalone && !dismissed && ["/my", "/work", "/updates"].includes(location.pathname)) {
+    const go = bar.querySelector("[data-install-go]"), tip = bar.querySelector("[data-install-tip]");
+    let ev = null;
+    window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); ev = e; bar.hidden = false; go.hidden = false; });
+    if (/iphone|ipad/i.test(navigator.userAgent)) { bar.hidden = false; tip.hidden = false; go.hidden = true; }
+    go.addEventListener("click", async () => { if (ev) { ev.prompt(); await ev.userChoice; bar.hidden = true; } });
+    bar.querySelector("[data-install-no]").addEventListener("click", () => { bar.hidden = true; try { localStorage.setItem("dm-install", "no"); } catch (e) {} });
   }
 })();

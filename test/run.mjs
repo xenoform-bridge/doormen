@@ -522,6 +522,33 @@ await check("a ticket with a mistake comes back with what was typed", async () =
   assert.equal(r.status, 200); assert.match(r.text_, /Tell us what happened/); assert.match(r.text_, /Two more days please/);
   assert.match(r.text_, /value="delay" selected/);
 });
+await check("email choices: chat emails stop on 'only what needs me', password links always go", async () => {
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { if (String(url) === "https://api.resend.com/emails") { sent.push(JSON.parse(init.body)); return Response.json({ id: "em" }); } return realFetch(url, init); };
+  env = { ...baseEnv, RESEND_API_KEY: "re_test", MAIL_FROM: "The Door Men <hello@doormen.test>" };
+  await marco.post("/updates/email", { level: "important" });
+  assert.match((await marco.get("/updates")).text_, /value="important" data-autosubmit checked/);
+  await sam.post("/jobs/2/messages", { ch: "all", body: "Chat that shouldn't email" });
+  assert.equal(sent.length, 0);
+  await marco.post("/updates/email", { level: "none" });
+  await browser().post("/forgot", { email: "marco@example.test" });
+  assert.equal(sent.length, 1); assert.match(sent[0].text, /reset/);
+  env = baseEnv; globalThis.fetch = realFetch;
+  await marco.post("/updates/email", { level: "all" });
+});
+await check("every job opens with the person's next step, dates in plain words, and a bid table", async () => {
+  assert.match((await sam.get("/jobs/2")).text_, /Your next step/);
+  const p = (await pat.get("/jobs/1")).text_;
+  assert.match(p, /Your next step/);
+  assert.match(p, /<table class="cmp">/); assert.match(p, /Bids close<\/dt><dd>[A-Z][a-z]{2}, [A-Z][a-z]{2} \d+/);
+  assert.match((await dana.get("/jobs/1")).text_, /Your next step/);
+  assert.match((await sam.get("/jobs/2")).text_, /In plain words/);
+});
+await check("phones can add it to the home screen", async () => {
+  const r = (await dana.get("/my")).text_;
+  assert.match(r, /data-install hidden/); assert.match(r, /apple-touch-icon/);
+});
 await check("new contractors show years in business and New here", async () => {
   DB.raw.prepare("UPDATE contractors SET years = 12 WHERE user_id = 12").run();
   const r = await pat.get("/trades/12");

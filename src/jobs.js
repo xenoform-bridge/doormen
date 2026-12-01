@@ -1,6 +1,6 @@
 // Jobs: the public start page, posting a job with photos, the contractor job board, "My jobs", and the job page
 // that holds everything (bids, agreement, money, the loop, contacts, tickets, reviews).
-import { fail, form, clean, audit, redirect, randomToken, createSession, sessionCookie } from "./lib.js";
+import { fail, form, clean, audit, redirect, randomToken, createSession, sessionCookie, day, when } from "./lib.js";
 import { page, html, raw, headline, money, tag } from "./html.js";
 import { TRADES, createCustomer } from "./auth.js";
 import { jobById, roleOn, mustRole } from "./access.js";
@@ -8,6 +8,7 @@ import { saveUploads, listFiles } from "./files.js";
 import { bidsFor, bidForm, compareBids, biddingClosed } from "./bids.js";
 import { questionsSection, manageSection } from "./jobtools.js";
 import { notify } from "./notify.js";
+import { nextStep } from "./nextstep.js";
 import { currentAgreement, agreementSection } from "./agreement.js";
 import { stagesOf, moneySection } from "./money.js";
 import { loopSection } from "./loop.js";
@@ -113,7 +114,7 @@ export async function createJob(req, env, user) {
     await saveUploads(env, req, fd, { user, jobId: id, kind: "photo", max: 12 });
     await audit(env, user, id, "job_posted", trade, req);
     const trades = (await env.DB.prepare("SELECT user_id FROM contractors WHERE status = 'approved' AND (',' || trades || ',') LIKE ? LIMIT 200").bind(`%,${trade},%`).all()).results;
-    for (const t of trades) await notify(env, t.user_id, { jobId: id, text: `New ${trade.toLowerCase()} job in ${area}: ${title}. Bids close in ${days} days.`, link: `/jobs/${id}` });
+    for (const t of trades) await notify(env, t.user_id, { jobId: id, text: `New ${trade.toLowerCase()} job in ${area}: ${title}. Bids close in ${days} days.`, link: `/jobs/${id}`, chatty: true });
     return redirect(`/jobs/${id}?posted=1`, cookie ? { "set-cookie": cookie } : {});
   } catch (e) {
     delete vals.password;
@@ -158,7 +159,7 @@ export async function workBoard(env, user, q) {
   return page({ user, title: "Find work", body: html`<p class="label">${c.business}</p>${headline("Jobs taking bids")}
     ${c.status !== "approved" ? html`<div class="notice">You can look, but you can bid once we've vetted you. <a href="/profile">Send your checks</a>.</div>` : ""}
     <form class="chips" method="get"><select name="trade" data-autosubmit><option value="">My trades</option>${TRADES.map((t) => html`<option${t === trade ? raw(" selected") : ""}>${t}</option>`)}</select></form>
-    <div class="cards">${rows.length ? rows.map((j) => html`<a class="jobcard card" href="/jobs/${j.id}">${j.photo ? html`<img src="/files/${j.photo}" alt="" loading="lazy">` : html`<div class="nophoto">${j.trade}</div>`}<div class="stack"><b>${j.title}</b><span class="fine">${j.area} · ${j.trade}${j.budget ? ` · ${j.budget}` : ""}</span><span class="fine">${j.nbids} bid${j.nbids === 1 ? "" : "s"} · closes ${String(j.bids_close_at || "").slice(0, 10)}${j.mybid ? html` · <b>your bid ${money(j.mybid)}</b>` : ""}</span></div></a>`) : html`<p class="muted">No open jobs in your trades right now.</p>`}</div>` });
+    <div class="cards">${rows.length ? rows.map((j) => html`<a class="jobcard card" href="/jobs/${j.id}">${j.photo ? html`<img src="/files/${j.photo}" alt="" loading="lazy">` : html`<div class="nophoto">${j.trade}</div>`}<div class="stack"><b>${j.title}</b><span class="fine">${j.area} · ${j.trade}${j.budget ? ` · ${j.budget}` : ""}</span><span class="fine">${j.nbids} bid${j.nbids === 1 ? "" : "s"} · closes ${day(j.bids_close_at)}${j.mybid ? html` · <b>your bid ${money(j.mybid)}</b>` : ""}</span></div></a>`) : html`<p class="muted">No open jobs in your trades right now.</p>`}</div>` });
 }
 
 // ---------- the job page ----------
@@ -183,7 +184,7 @@ export async function jobPage(env, user, id, q, { bidError = null, bidDraft = nu
   add("job", "Job", html`<section class="card stack" id="job">
     ${q.get("posted") ? html`<div class="notice"><b>Posted.</b> Vetted ${job.trade.toLowerCase()} contractors can see it now. You'll get their bids here.</div>` : ""}
     <p>${job.description}</p>
-    <dl class="kv"><dt>Where</dt><dd>${role === "bidder" ? job.area : `${job.address ? job.address + ", " : ""}${job.area}`}</dd>${job.budget ? html`<dt>Budget</dt><dd>${job.budget}</dd>` : ""}${job.timing ? html`<dt>When</dt><dd>${job.timing}</dd>` : ""}<dt>Bids close</dt><dd>${String(job.bids_close_at || "").slice(0, 10)}</dd>
+    <dl class="kv"><dt>Where</dt><dd>${role === "bidder" ? job.area : `${job.address ? job.address + ", " : ""}${job.area}`}</dd>${job.budget ? html`<dt>Budget</dt><dd>${job.budget}</dd>` : ""}${job.timing ? html`<dt>When</dt><dd>${job.timing}</dd>` : ""}<dt>Bids close</dt><dd>${when(job.bids_close_at)}</dd>
     ${customer ? html`<dt>Customer</dt><dd>${customer.name}${role === "contractor" && customer.phone ? html` · <a href="tel:${customer.phone.replace(/[^0-9+]/g, "")}">${customer.phone}</a>` : ""}</dd>` : ""}</dl>
     ${before.length ? html`<div class="thumbs big">${before.map((f) => html`<a href="/files/${f.id}" target="_blank"><img src="/files/${f.id}" alt="${f.caption || "Job photo"}" loading="lazy"></a>`)}</div>` : ""}
     ${role === "customer" && ["open", "awarded", "active"].includes(job.status) ? html`<form method="post" action="/jobs/${job.id}/photos" enctype="multipart/form-data" class="inline"><label class="btn sm ghost"><input type="file" name="photos" accept="image/*" capture="environment" multiple data-shrink data-autosubmit>Add photos</label></form>` : ""}
@@ -198,7 +199,12 @@ export async function jobPage(env, user, id, q, { bidError = null, bidDraft = nu
       ${job.status !== "open" ? "" : !vetted ? html`<div class="notice">You can bid once our office has vetted you. <a href="/profile">Send your checks</a>.</div>` : closed ? html`<div class="notice">Bidding on this job has closed.</div>` : bidForm(job, mine && mine.status !== "withdrawn" ? mine : null, { error: bidError, draft: bidDraft })}</div>`);
   }
   if ((role === "customer" || role === "admin") && (job.status === "open" || bids.length)) add("bids", `Bids (${bids.filter((b) => b.status !== "withdrawn").length})`, html`<section id="bids" class="stack"><h2>Bids</h2>${await compareBids(env, job, bids)}</section>`);
-  if (a) add("agreement", "Agreement", agreementSection(job, a, role, user, { error: signError, typed: signTyped }));
+  let sum = null;
+  if (a && job.awarded_bid_id) {
+    const b = await env.DB.prepare("SELECT b.*, c.business FROM bids b JOIN contractors c ON c.user_id = b.contractor_id WHERE b.id = ?").bind(job.awarded_bid_id).first();
+    if (b) sum = { business: b.business, total: ms.reduce((t, m) => t + m.amount_cents, 0), stages: ms.length, start: b.start_on, days: b.days, warranty: b.warranty };
+  }
+  if (a) add("agreement", "Agreement", agreementSection(job, a, role, user, { error: signError, typed: signTyped, sum }));
   if (ms.length && role !== "bidder") add("money", "Money", moneySection(env, job, ms, role, photos));
   if (role !== "bidder") add("tickets", "Tickets", ticketsSection(job, tickets, role));
   if (role !== "bidder" && job.status !== "open") add("loop", "The loop", await loopSection(env, job, role, user, q.get("ch") || "all"));
@@ -208,8 +214,9 @@ export async function jobPage(env, user, id, q, { bidError = null, bidDraft = nu
       ${role === "customer" ? html`<label class="check"><input type="checkbox" name="on_time" checked> <span>Finished when they said they would</span></label>` : ""}
       <label class="field">A few words<textarea name="body"></textarea></label><button class="btn hi" type="submit">Send and close the loop</button></form>`}</section>`);
 
+  const step = await nextStep(env, user, job, role, { bids, mine, a, ms, tickets, myReview });
   return page({ user, title: job.title, body: html`<p class="label">${job.ref} · ${job.trade} · ${job.kind === "business" ? "Commercial" : "Home"}</p>${headline(job.title)}<p>${tag(job.status)}</p>
-    <nav class="tabs sticky">${nav.map(([h, l]) => html`<a href="#${h}">${l}</a>`)}</nav>${sections}` });
+    ${step}<nav class="tabs sticky">${nav.map(([h, l]) => html`<a href="#${h}">${l}</a>`)}</nav>${sections}` });
 }
 
 export async function addPhotos(req, env, user, id) {

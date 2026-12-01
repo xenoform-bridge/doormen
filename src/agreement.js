@@ -4,8 +4,8 @@
 // parties agree to use one and it can be tied to the person). What we record for each signature: the typed name,
 // the signed-in account, the time, IP address and browser, and a SHA-256 fingerprint of the exact text signed.
 // Both sides get the same text and fingerprint. No DocuSign needed; add one later only if a commercial client asks.
-import { fail, form, clean, audit, redirect, sha256, nowIso, ip } from "./lib.js";
-import { html, money, headline } from "./html.js";
+import { fail, form, clean, audit, redirect, sha256, nowIso, ip, day, when } from "./lib.js";
+import { html, raw, money, headline } from "./html.js";
 import { jobById, mustRole } from "./access.js";
 import { contractorRow } from "./contractors.js";
 import { MAX_MILESTONE_DAYS } from "./fees.js";
@@ -25,7 +25,7 @@ export function agreementText({ job, customer, contractor, bid, stages, date }) 
     `1. THE WORK`,
     `${job.title}. ${bid.scope}`,
     bid.excludes ? `Not included: ${bid.excludes}` : null,
-    bid.start_on ? `Planned start: ${bid.start_on}${bid.days ? `, about ${bid.days} days on site` : ""}.` : null,
+    bid.start_on ? `Planned start: ${day(bid.start_on)}${bid.days ? `, about ${bid.days} days on site` : ""}.` : null,
     bid.warranty ? `Warranty from the Contractor: ${bid.warranty}.` : null,
     ``,
     `2. PRICE AND STAGES`,
@@ -79,15 +79,21 @@ export async function currentAgreement(env, jobId) {
   return a;
 }
 
-export function agreementSection(job, a, role, user, { error = null, typed = null } = {}) {
+export function agreementSection(job, a, role, user, { error = null, typed = null, sum = null } = {}) {
   if (!a) return "";
   const signed = (p) => a.sigs.find((s) => s.party === p);
   const mine = (role === "customer" || role === "contractor") && !signed(role);
   return html`<section class="card stack" id="agreement">
     <h2>Agreement</h2>
-    <p>${["customer", "contractor"].map((p) => { const s = signed(p); return html`<span class="sig ${s ? "ok" : ""}">${p === "customer" ? "Customer" : "Contractor"}: ${s ? html`signed by ${s.typed_name}${s.account_name && s.account_name.toLowerCase() !== s.typed_name.toLowerCase() ? ` (account: ${s.account_name})` : ""}, ${s.signed_at.slice(0, 16).replace("T", " ")}` : "not signed yet"}</span> `; })}</p>
+    <p>${["customer", "contractor"].map((p) => { const s = signed(p); return html`<span class="sig ${s ? "ok" : ""}">${p === "customer" ? "Customer" : "Contractor"}: ${s ? html`signed by ${s.typed_name}${s.account_name && s.account_name.toLowerCase() !== s.typed_name.toLowerCase() ? ` (account: ${s.account_name})` : ""}, ${when(s.signed_at)}` : "not signed yet"}</span> `; })}</p>
+    ${sum ? html`<div class="summary"><p class="label">In plain words</p>
+      <p><b>${sum.business}</b> does the work for <b>${money(sum.total)}</b>, in ${sum.stages} stage${sum.stages === 1 ? "" : "s"}${sum.start ? html`, starting about <b>${day(sum.start)}</b>` : ""}${sum.days ? `, about ${sum.days} days on site` : ""}.${sum.warranty ? ` Warranty: ${sum.warranty}.` : ""}</p>
+      <p>The customer funds one stage at a time. The Door Men holds it and pays the contractor when the stage is approved, or ${AUTO_DAYS} days after it's marked done if there's no answer and no ticket.</p>
+      <p>Changes to the work or the price happen only through a ticket that both sides accept. If you disagree, open a ticket and the money for that stage stays held.</p>
+      <p>The Door Men is neutral. It doesn't represent either side and isn't the general contractor.</p></div>` : ""}
+    <details${mine ? raw(" open") : ""}><summary class="btn sm ghost">Read the full agreement (the text you sign)</summary>
     <pre class="agreement">${a.body}</pre>
-    <p class="fine">Fingerprint (SHA-256): <code>${a.body_sha256}</code></p>
+    <p class="fine">Fingerprint (SHA-256): <code>${a.body_sha256}</code></p></details>
     ${mine ? html`<form method="post" action="/jobs/${job.id}/sign" class="stack signbox">
       <input type="hidden" name="sha" value="${a.body_sha256}">
       ${error ? html`<p class="err">${error}</p>` : ""}

@@ -20,7 +20,7 @@ export async function ticketsFor(env, jobId) {
 export function ticketsSection(job, list, role) {
   if (!["customer", "contractor", "admin"].includes(role) || job.status === "open") return "";
   return html`<section class="card stack" id="tickets"><h2>Tickets</h2>
-    ${list.length ? html`<ul class="list">${list.map((t) => html`<li><a href="/tickets/${t.id}"><b>#${t.id} ${KINDS[t.kind]}</b><br><span class="fine">${t.summary.slice(0, 90)}</span></a>${tag(t.status === "drafted" || t.status === "open" ? "drafted" : t.status)}</li>`)}</ul>` : html`<p class="muted small">No tickets. If you need to change the scope or you disagree on something, open one. Nothing changes until both sides accept in writing.</p>`}
+    ${list.length ? html`<ul class="list">${list.map((t) => html`<li><a href="/tickets/${t.id}"><b>#${t.id} ${KINDS[t.kind]}</b><br><span class="fine">${t.summary.slice(0, 90)}</span></a>${tag(["drafted", "open"].includes(t.status) || (t.status === "declined" && role !== "admin") ? (role === "admin" ? "drafted" : "with_desk") : t.status)}</li>`)}</ul>` : html`<p class="muted small">No tickets. If you need to change the scope or you disagree on something, open one. Nothing changes until both sides accept in writing.</p>`}
     ${role !== "admin" ? html`<a class="btn" href="/jobs/${job.id}/tickets/new">Open a ticket</a>` : ""}</section>`;
 }
 

@@ -22,7 +22,7 @@ import * as deskMod from "./desk.js";
 import { serveFile } from "./files.js";
 import { need } from "./auth.js";
 import * as tools from "./jobtools.js";
-import { unreadCount, updatesPage } from "./notify.js";
+import { unreadCount, updatesPage, emailChoice } from "./notify.js";
 
 export async function handle(req, env, ctx) {
   const url = new URL(req.url);
@@ -34,7 +34,7 @@ export async function handle(req, env, ctx) {
       const origin = req.headers.get("origin");
       if (origin && origin !== url.origin) return new Response("Cross-site request blocked.", { status: 403 });
     }
-    if (env.ASSETS && M === "GET" && /^\/(styles\.css|app\.js|favicon\.svg|site\.webmanifest|icon-\d+\.png|img\/.+)$/.test(p)) return env.ASSETS.fetch(req);
+    if (env.ASSETS && M === "GET" && /^\/(styles\.css|app\.js|sw\.js|favicon\.svg|site\.webmanifest|icon-\d+\.png|img\/.+)$/.test(p)) return env.ASSETS.fetch(req);
     user = await currentUser(env, req);
     if (user) user.unread = await unreadCount(env, user.id);
     const site = siteUrl(env, req);
@@ -59,7 +59,8 @@ export async function handle(req, env, ctx) {
 
     if (!user) return redirect("/signin?next=" + encodeURIComponent(p + url.search));
     if (G && (m = p.match(/^\/files\/(\d+)$/))) return await serveFile(env, user, m[1]);
-    if (G && p === "/updates") return await updatesPage(env, user);
+    if (G && p === "/updates") return await updatesPage(env, user, { saved: url.searchParams.has("saved") });
+    if (P && p === "/updates/email") return await emailChoice(req, env, user);
     if (P && (m = p.match(/^\/questions\/(\d+)\/answer$/))) return await tools.answerQuestion(req, env, user, m[1]);
     if (G && p === "/jobs/new") { if (user.role !== "customer") return redirect(user.role === "contractor" ? "/work" : "/desk"); return jobs.newJobPage(user); }
     if (P && p === "/jobs") return await jobs.createJob(req, env, need(user, "customer"));

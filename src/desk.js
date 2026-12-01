@@ -1,5 +1,5 @@
 // The Door Men's own desk: what needs a decision today, vetting trades, and the numbers.
-import { fail, form, audit, redirect } from "./lib.js";
+import { fail, form, audit, redirect, day } from "./lib.js";
 import { page, html, headline, money, tag } from "./html.js";
 import { DOCS, credibility, badges, contractorRow } from "./contractors.js";
 import { notify } from "./notify.js";
@@ -36,7 +36,7 @@ export async function trades(env, user) {
     const mine = docs.filter((d) => d.contractor_id === c.id);
     out.push(html`<section class="card stack"><header class="between"><div><b>${c.business}</b> · ${c.name}<br><span class="fine">${c.trades.split(",").join(", ")} · ${c.areas} · ${c.email}${c.phone ? " · " + c.phone : ""}</span></div>${tag(c.status === "approved" ? "approved_trade" : c.status, c.status)}</header>
       <p>${badges(cr)}</p>
-      <ul class="docs">${mine.map((d) => html`<li><span><b>${DOCS[d.kind].name}</b> ${d.detail || ""}${d.expires_on ? html` · to ${d.expires_on}` : ""}${d.file_id ? html` · <a href="/files/${d.file_id}" target="_blank">file</a>` : ""}</span><span>${d.status === "pending" ? html`<form method="post" action="/desk/docs/${d.id}" class="inline"><button class="btn sm solid" name="v" value="verified">Verified</button> <button class="btn sm ghost" name="v" value="rejected">Reject</button></form>` : tag(d.status === "verified" ? "approved" : d.status, d.status)}</span></li>`)}</ul>
+      <ul class="docs">${mine.map((d) => html`<li><span><b>${DOCS[d.kind].name}</b> ${d.detail || ""}${d.expires_on ? html` · to ${day(d.expires_on)}` : ""}${d.file_id ? html` · <a href="/files/${d.file_id}" target="_blank">file</a>` : ""}</span><span>${d.status === "pending" ? html`<form method="post" action="/desk/docs/${d.id}" class="inline"><button class="btn sm solid" name="v" value="verified">Verified</button> <button class="btn sm ghost" name="v" value="rejected">Reject</button></form>` : tag(d.status === "verified" ? "approved" : d.status, d.status)}</span></li>`)}</ul>
       <form method="post" action="/desk/trades/${c.id}" class="chips">${c.status !== "approved" ? html`<button class="btn sm hi" name="status" value="approved"${cr.verified ? "" : html` data-confirm="ID, insurance and WCB aren't all verified yet. Approve anyway?"`}>Approve to bid</button>` : html`<button class="btn sm ghost" name="status" value="paused">Pause</button>`}</form>
     </section>`);
   }
@@ -95,7 +95,7 @@ export async function resetFor(req, env, user) {
   const u = await env.DB.prepare("SELECT id, name, email FROM users WHERE email = ?").bind(String(f.email || "").trim().toLowerCase()).first();
   if (!u) fail(404, "No account with that email.");
   const link = await makeResetLink(env, req, u.id);
-  await notify(env, u.id, { text: "Choose a new password with this link. It works for one hour.", link: new URL(link).pathname });
+  await notify(env, u.id, { text: "Choose a new password with this link. It works for one hour.", link: new URL(link).pathname, account: true });
   await audit(env, user, null, "reset_link", String(u.id), req);
   return page({ user, title: "Password link", body: html`<section class="card narrow stack">${headline("Link for " + u.name)}<p>It works once, for one hour.</p><p><input readonly value="${link}" class="copy"></p><p><a class="btn" href="/desk">Back to the desk</a></p></section>` });
 }

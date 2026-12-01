@@ -161,3 +161,24 @@ export async function rateLimit(env, req, action, max, minutes) {
   if (r.n >= max) fail(429, "Too many tries. Please wait a few minutes and try again.");
 }
 export function siteUrl(env, req) { return env.SITE_URL || new URL(req.url).origin; }
+
+// ---------- dates people read (Edmonton time, words not numbers) ----------
+const TZ = "America/Edmonton";
+const thisYear = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric" }).format(new Date());
+/** "Sun, Dec 6" for a date ("2026-12-06") or a stored UTC time; the year is added when it isn't this year. */
+export function day(v) {
+  if (!v) return "";
+  const plain = /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const d = new Date(plain ? v + "T12:00:00Z" : toMs(v));
+  if (isNaN(d)) return String(v);
+  const tz = plain ? "UTC" : TZ;
+  const y = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric" }).format(d);
+  return new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", ...(y !== thisYear() ? { year: "numeric" } : {}) }).format(d);
+}
+/** "Sun, Dec 6, 9:04 PM" in Edmonton time, for a stored UTC time. */
+export function when(v) {
+  if (!v) return "";
+  const d = new Date(toMs(v));
+  if (isNaN(d)) return String(v);
+  return `${day(v)}, ${new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" }).format(d)}`;
+}

@@ -1,5 +1,5 @@
 // Bids: a contractor prices the scope in milestones; the customer compares and picks one.
-import { fail, form, clean, audit, redirect, dollarsToCents } from "./lib.js";
+import { fail, form, clean, audit, redirect, dollarsToCents, day } from "./lib.js";
 import { html, money, tag } from "./html.js";
 import { jobFee, splitFee, feeText, MAX_MILESTONE_DAYS } from "./fees.js";
 import { jobById, mustRole } from "./access.js";
@@ -124,20 +124,25 @@ export async function compareBids(env, job, bids) {
   if (!live.length) return html`<p class="muted">No bids yet. Vetted contractors in this trade can see your job. Most jobs get their first bid within two days.</p>`;
   const low = Math.min(...live.map((b) => b.total_cents));
   const cards = [];
+  const crs = {};
+  for (const b of live) crs[b.id] = await credibility(env, b.contractor_id);
+  const table = live.length > 1 ? html`<div class="cmpwrap"><table class="cmp"><thead><tr><th>Contractor</th><th>Price</th><th>Start</th><th>Days</th><th>Warranty</th><th>Reviews</th><th>Checks</th></tr></thead><tbody>
+    ${live.map((b) => { const cr = crs[b.id]; return html`<tr><td><a href="#bid-${b.id}">${b.business}</a></td><td><b>${money(b.total_cents)}</b></td><td>${b.start_on ? day(b.start_on) : "–"}</td><td>${b.days || "–"}</td><td>${b.warranty || "–"}</td><td>${cr.stars ? `★ ${cr.stars} (${cr.reviews})` : "New here"}</td><td>${cr.verified ? "Verified" : "Not yet"}</td></tr>`; })}
+  </tbody></table></div>` : "";
   for (const b of live) {
-    const cr = await credibility(env, b.contractor_id);
-    cards.push(html`<article class="bid card stack">
+    const cr = crs[b.id];
+    cards.push(html`<article class="bid card stack" id="bid-${b.id}">
       <header><h3><a href="/trades/${b.contractor_id}">${b.business}</a></h3>${b.status !== "submitted" ? tag(b.status === "accepted" ? "accepted" : "declined") : b.total_cents === low && live.length > 1 ? html`<span class="st good">Lowest price</span>` : ""}</header>
       <p class="price">${money(b.total_cents)}</p>
       <p>${badges(cr)}</p><p class="small">${statsLine(cr)}</p>
       <p>${b.scope}</p>
       ${b.excludes ? html`<p class="small"><b>Not included:</b> ${b.excludes}</p>` : ""}
-      <dl class="kv small">${b.start_on ? html`<dt>Can start</dt><dd>${b.start_on}</dd>` : ""}${b.days ? html`<dt>Days on site</dt><dd>${b.days}</dd>` : ""}${b.warranty ? html`<dt>Warranty</dt><dd>${b.warranty}</dd>` : ""}</dl>
+      <dl class="kv small">${b.start_on ? html`<dt>Can start</dt><dd>${day(b.start_on)}</dd>` : ""}${b.days ? html`<dt>Days on site</dt><dd>${b.days}</dd>` : ""}${b.warranty ? html`<dt>Warranty</dt><dd>${b.warranty}</dd>` : ""}</dl>
       <ol class="stagelist">${b.stages.map((s) => html`<li><span>${s.title}</span><b>${money(s.amount_cents)}</b></li>`)}</ol>
       ${job.status === "open" && b.status === "submitted" ? html`<form method="post" action="/jobs/${job.id}/award"><input type="hidden" name="bid" value="${b.id}"><button class="btn hi" type="submit" data-confirm="Choose ${b.business} for ${money(b.total_cents)}? The other bids will be declined and we'll write the agreement for you both to sign.">Choose this bid</button></form>` : ""}
     </article>`);
   }
-  return html`<div class="bids">${cards}</div>`;
+  return html`${table}<div class="bids">${cards}</div>`;
 }
 
 export { jobFee };

@@ -1,5 +1,5 @@
 // Contractor profiles and the credibility each one earns: documents we checked, plus how their jobs went.
-import { fail, form, clean, audit, redirect } from "./lib.js";
+import { fail, form, clean, audit, redirect, day } from "./lib.js";
 import { page, html, headline, tag } from "./html.js";
 import { saveUploads } from "./files.js";
 import { TRADES } from "./auth.js";
@@ -77,7 +77,7 @@ export async function profilePage(env, user, { welcome = false, notice = null } 
       </section>
       <section class="card stack"><h2>Your checks</h2>
         <p class="muted small">Each one adds a badge customers see next to your bids. ID, insurance and WCB make you <b>Door Men verified</b>. We remind you before anything expires.</p>
-        <ul class="docs">${Object.entries(DOCS).map(([k, d]) => { const x = have(k); return html`<li><span><b>${d.name}</b>${d.needs ? html` <span class="flag">needed</span>` : ""}<br><span class="fine">${d.ask}</span></span><span>${x ? html`${tag(x.status === "verified" ? "approved" : x.status, x.status)}${x.expires_on ? html`<br><span class="fine">to ${x.expires_on}</span>` : ""}` : html`<span class="fine">Not sent</span>`}</span></li>`; })}</ul>
+        <ul class="docs">${Object.entries(DOCS).map(([k, d]) => { const x = have(k); return html`<li><span><b>${d.name}</b>${d.needs && !(x && x.status === "verified") ? html` <span class="flag">needed</span>` : ""}<br><span class="fine">${d.ask}</span></span><span>${x ? html`${tag(x.status === "verified" ? "approved" : x.status, x.status)}${x.expires_on ? html`<br><span class="fine">to ${day(x.expires_on)}</span>` : ""}` : html`<span class="fine">Not sent</span>`}</span></li>`; })}</ul>
         <form method="post" action="/profile/docs" enctype="multipart/form-data" class="stack">
           <label class="field">Which check<select name="kind">${Object.entries(DOCS).map(([k, d]) => html`<option value="${k}">${d.name}</option>`)}</select></label>
           <div class="two"><label class="field">Number or details<input name="detail" placeholder="Policy, account or ticket number"></label><label class="field">Expires<input name="expires_on" type="date"></label></div>

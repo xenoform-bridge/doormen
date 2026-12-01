@@ -44,6 +44,7 @@ export function page({ title, body, user = null, status = 200, headers = {}, bar
 <link rel="stylesheet" href="/styles.css">
 <link rel="manifest" href="/site.webmanifest">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-192.png">
 <script src="/app.js" defer></script>
 </head>
 <body>
@@ -52,7 +53,7 @@ ${bare ? "" : html`<header class="top"><div class="wrap">
   ${user && user.unread ? html`<a class="bell" href="/updates" aria-label="${user.unread} new updates">${user.unread}</a>` : ""}<button class="menubtn" type="button" data-menu aria-label="Menu" aria-expanded="false"><span></span></button>
   <nav class="menu" id="menu">${navFor(user)}</nav>
 </div></header>`}
-<main class="wrap">${body}</main>
+<main class="wrap">${user && user.role !== "admin" ? html`<div class="installbar" data-install hidden><span>Put The Door Men on your home screen<span data-install-tip hidden>: tap Share, then <b>Add to Home Screen</b></span>.</span><span class="chips"><button class="btn sm solid" type="button" data-install-go hidden>Add it</button><button class="btn sm ghost" type="button" data-install-no>Not now</button></span></div>` : ""}${body}</main>
 ${bare ? "" : html`<footer class="foot"><div class="wrap">
   <p><b>The Door Men</b> · Edmonton, Alberta · One door for every job<span class="dot">.</span></p>
   <p class="fine">We run the bids, the agreement, the money held for each stage and the record of every conversation. We are a neutral facilitator between customer and contractor, not the general contractor. <a href="/how">How it works</a> · <a href="/privacy">Privacy and terms</a></p>
@@ -76,7 +77,7 @@ export const STATUS_WORDS = {
   open: "Taking bids", awarded: "Signing the agreement", active: "Work under way", complete: "Done, reviews open", closed: "Loop closed", cancelled: "Cancelled",
   pending: "Not funded yet", funding: "Payment started", funded: "Funded, held", submitted: "Contractor says done", approved: "Approved", released: "Paid out", disputed: "On hold: ticket open", refunded: "Refunded",
   submitted_bid: "Bid in", withdrawn: "Withdrawn", accepted: "Accepted", declined: "Declined",
-  drafted: "Waiting for approval", sent: "Sent to both sides", agreed: "Agreed", applied: "Waiting for vetting", approved_trade: "Vetted", paused: "Paused",
+  drafted: "Waiting for your approval", with_desk: "With The Door Men", sent: "Sent to both sides", agreed: "Agreed", applied: "Waiting for vetting", approved_trade: "Vetted", paused: "Paused",
 };
 export const tag = (status, cls = status) => html`<span class="st ${cls}">${STATUS_WORDS[status] || status}</span>`;
 

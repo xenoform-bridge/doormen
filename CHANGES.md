@@ -1,5 +1,19 @@
 # Changes
 
+## 2026-12-01: scheduled stages and releases
+
+Roxanne's ask: scheduled milestones and fund releases that both sides set and agree, as many as they want, so a job
+can't get out of control.
+
+- The bid now has days for each stage; with the start date they set a fund-by and a done-by date for every stage.
+- Before signing, either side can propose a change to the stages, amounts and dates (any number of stages, each 30
+  days or less, adding up to the price). It takes effect only when the other side accepts; signing waits until then.
+  Accepting issues a new agreement version with the dates in it.
+- The agreement lists each stage's dates and says a date changes only by a change ticket both accept.
+- Late stages (not funded or not done by the date): both sides and the desk are told once, the stage shows "Late" on
+  the job, and the desk has a "Late stages" list. Nothing moves money on its own (Roxanne's choice).
+- New tables: `migrations/0004_schedule.sql`.
+
 ## 2026-12-01: protections for The Door Men in Part B
 
 Roxanne's ask: the customer and contractor indemnify The Door Men in a dispute, worded like lending contracts.

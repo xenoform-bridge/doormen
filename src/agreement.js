@@ -12,6 +12,7 @@ import { MAX_MILESTONE_DAYS } from "./fees.js";
 import { notifyParties } from "./notify.js";
 import { AUTO_APPROVE_DAYS as AUTO_DAYS } from "./money.js";
 import { paymentTerms } from "./terms.js";
+import { pendingProposal } from "./schedule.js";
 
 export function agreementText({ job, customer, contractor, bid, stages, date }) {
   const lines = [
@@ -39,11 +40,15 @@ export function agreementText({ job, customer, contractor, bid, stages, date }) 
     ``,
     `2. PRICE AND STAGES`,
     `Total price: ${money(bid.total_cents)} (including GST where the Contractor charges it).`,
-    ...stages.map((s) => `  Stage ${s.seq}: ${s.title}  ${money(s.amount_cents)}`),
+    ...stages.map((s) => `  Stage ${s.seq}: ${s.title}  ${money(s.amount_cents)}${s.due_on ? `  (funded by ${day(s.fund_by)}, done by ${day(s.due_on)})` : ""}`),
     `The Customer pays each stage to The Door Men before that stage starts, as Part B says. Each stage is planned to`,
     `take no more than about ${MAX_MILESTONE_DAYS} days. Nothing is paid in cash, directly to the Contractor, or outside the platform.`,
     `When the Contractor marks a stage done, the Customer approves it or opens a ticket within ${AUTO_DAYS} days. If the Customer`,
     `does neither, the stage is approved and released automatically after ${AUTO_DAYS} days.`,
+    ``,
+    `SCHEDULE: both sides agreed the stages, amounts and dates above before signing. The Customer funds each stage`,
+    `by its funded-by date, and the Contractor has it done by its done-by date. If a stage is not funded or not done`,
+    `by its date, The Door Men tells both sides and follows up. A date changes only by a change ticket both accept.`,
     ``,
     `3. CHANGES TO THE SCOPE`,
     `The scope and price change only by a written change ticket in The Door Men app that both the Customer and the`,
@@ -82,7 +87,7 @@ export async function createAgreement(env, job) {
   const customer = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(job.customer_id).first();
   const bid = await env.DB.prepare("SELECT * FROM bids WHERE id = ?").bind(job.awarded_bid_id).first();
   const contractor = await contractorRow(env, bid.contractor_id);
-  const stages = (await env.DB.prepare("SELECT * FROM milestones WHERE job_id = ? ORDER BY seq").bind(job.id).all()).results;
+  const stages = (await env.DB.prepare("SELECT m.*, s.fund_by, s.due_on FROM milestones m LEFT JOIN stage_schedule s ON s.milestone_id = m.id WHERE m.job_id = ? ORDER BY m.seq").bind(job.id).all()).results;
   const body = agreementText({ job, customer, contractor, bid, stages, date: nowIso().slice(0, 10) });
   const v = await env.DB.prepare("SELECT COALESCE(MAX(version),0)+1 v FROM agreements WHERE job_id = ?").bind(job.id).first();
   await env.DB.prepare("INSERT INTO agreements (job_id, version, body, body_sha256) VALUES (?,?,?,?)").bind(job.id, v.v, body, await sha256(body)).run();
@@ -134,6 +139,7 @@ export async function sign(req, env, user, jobId) {
 }
 
 async function signWith(req, env, user, job, role, a, f) {
+  if (await pendingProposal(env, job.id)) fail(400, "A change to the stages and dates is waiting for an answer. Accept it or keep the current one, then sign.");
   if (!f.agree) fail(400, "Tick the box to confirm you're signing.");
   if (f.sha !== a.body_sha256) fail(409, "The agreement changed since you opened it. Please read it again.");
   const typed = clean(f.typed, 120);

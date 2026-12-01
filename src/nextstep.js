@@ -7,7 +7,11 @@ import { biddingClosed } from "./bids.js";
 
 const box = (text, link = null, label = null) => html`<section class="nextstep" id="next"><p class="label">Your next step</p><p>${text}</p>${link ? html`<a class="btn hi" href="${link}">${label}</a>` : ""}</section>`;
 
-export async function nextStep(env, user, job, role, { bids = [], mine = null, a = null, ms = [], tickets = [], myReview = null }) {
+export async function nextStep(env, user, job, role, { bids = [], mine = null, a = null, ms = [], tickets = [], myReview = null, proposal = null }) {
+  if (job.status === "awarded" && proposal && (role === "customer" || role === "contractor")) {
+    if (proposal.proposed_by !== role) return box(`The ${proposal.proposed_by} proposed a change to the stages and dates. Accept it, keep the current one, or send back your own.`, "#schedule", "See the change");
+    return box(`Your change to the stages and dates is waiting for the ${role === "customer" ? "contractor" : "customer"}. You can both sign once it's answered.`, "#schedule", "See it");
+  }
   const id = job.id;
   const qs = (await env.DB.prepare("SELECT COUNT(*) n FROM job_questions WHERE job_id = ? AND answer IS NULL").bind(id).first()).n;
   // a proposal from The Door Men waiting for this person's answer comes first
@@ -29,7 +33,7 @@ export async function nextStep(env, user, job, role, { bids = [], mine = null, a
       if (live.length) return box(`You have ${live.length} bid${live.length === 1 ? "" : "s"}. Compare them and choose one${biddingClosed(job) ? "" : `, or wait for more until ${day(job.bids_close_at)}`}.`, "#bids", "Compare bids");
       return box(biddingClosed(job) ? "Bidding closed with no bids. Give it 7 more days, or change the job so it reaches more trades." : `Waiting for bids. Most jobs get their first within two days. Bids close ${when(job.bids_close_at)}.`, biddingClosed(job) ? "#manage" : null, "See options");
     }
-    if (job.status === "awarded") return signed("customer") ? box("You've signed. Waiting for the contractor to sign the agreement.") : box("Read the agreement and sign it to get started.", "#agreement", "Read and sign");
+    if (job.status === "awarded") return signed("customer") ? box("You've signed. Waiting for the contractor to sign the agreement.") : box("Check the stages and dates, then read the agreement and sign it to get started.", "#schedule", "Check and sign");
     if (job.status === "active") {
       const s = stage("submitted"); if (s) return box(`Stage ${s.seq} (${s.title}) is done. Check the photos and approve it, or tell us something's not right. It's approved automatically ${AUTO_APPROVE_DAYS} days after it was marked done.`, "#money", "Check stage " + s.seq);
       const f = stage("funded"); if (f) return box(`Stage ${f.seq} (${f.title}) is funded and held. The contractor is working on it.`);
@@ -41,7 +45,7 @@ export async function nextStep(env, user, job, role, { bids = [], mine = null, a
     return "";
   }
   if (role === "contractor") {
-    if (job.status === "awarded") return signed("contractor") ? box("You've signed. Waiting for the customer to sign.") : box("You won this job. Read the agreement and sign it.", "#agreement", "Read and sign");
+    if (job.status === "awarded") return signed("contractor") ? box("You've signed. Waiting for the customer to sign.") : box("You won this job. Check the stages and dates, then read the agreement and sign it.", "#schedule", "Check and sign");
     if (job.status === "active") {
       const f = stage("funded"); if (f) return box(`Stage ${f.seq} (${f.title}) is funded. Do the work, then mark it done with photos.`, "#money", "Mark it done");
       const s = stage("submitted"); if (s) return box(`Waiting for the customer to approve stage ${s.seq}. If they don't answer, it's approved automatically ${AUTO_APPROVE_DAYS} days after you marked it done.`);

@@ -47,6 +47,16 @@
   // don't let a double tap send a form twice
   document.addEventListener("submit", (e) => { const b = e.submitter || e.target.querySelector("button[type=submit]"); if (b) setTimeout(() => { b.disabled = true; }, 0); });
 
+  // Add another stage row: copy the last row, empty it, and number it (any number of stages)
+  function addRow(box, sel) {
+    const rows = $$(sel, box), last = rows[rows.length - 1]; if (!last) return;
+    const n = rows.length, row = last.cloneNode(true);
+    $$("input", row).forEach((i) => { i.value = ""; i.name = i.name.replace(/\d+$/, String(n)); const l = i.getAttribute("aria-label"); if (l) i.setAttribute("aria-label", l.replace(/\d+/, String(n + 1))); });
+    const num = row.querySelector(".n"); if (num) num.textContent = String(n + 1);
+    box.appendChild(row); const first = row.querySelector("input"); if (first) first.focus();
+  }
+  $$("[data-schedform]").forEach((f) => { const b = f.querySelector("[data-addrow]"); if (b) b.addEventListener("click", () => addRow(f.querySelector(".srows"), ".srow")); });
+
   // Bid form: running total, fee and take-home (same tiers as src/fees.js)
   const bf = document.querySelector("[data-bidform]");
   if (bf) {
@@ -55,7 +65,7 @@
     const calc = () => { const t = $$("[data-amt]", bf).reduce((s, i) => s + Math.round((parseFloat(i.value.replace(/[,$]/g, "")) || 0) * 100), 0); bf.querySelector("[data-total]").textContent = fmt(t); bf.querySelector("[data-fee]").textContent = fmt(fee(t)); bf.querySelector("[data-net]").textContent = fmt(t - fee(t)); };
     bf.addEventListener("input", calc); calc();
     const more = bf.querySelector("[data-morestages]");
-    if (more) more.addEventListener("click", () => { const h = bf.querySelector(".stage.more"); if (h) h.classList.remove("more"); if (!bf.querySelector(".stage.more")) more.hidden = true; });
+    if (more) more.addEventListener("click", () => addRow(bf.querySelector(".stages"), ".stage"));
   }
 
   // Add to home screen: Android/Chrome shows its own prompt from our button; iPhone gets the Share-menu tip.

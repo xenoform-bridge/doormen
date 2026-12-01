@@ -14,6 +14,7 @@ import { stagesOf, moneySection } from "./money.js";
 import { loopSection } from "./loop.js";
 import { ticketsFor, ticketsSection } from "./tickets.js";
 import { contractorRow } from "./contractors.js";
+import { scheduleSection, pendingProposal } from "./schedule.js";
 
 const ref = () => "DM-" + randomToken(3).toUpperCase().slice(0, 5);
 
@@ -164,7 +165,7 @@ export async function workBoard(env, user, q) {
 }
 
 // ---------- the job page ----------
-export async function jobPage(env, user, id, q, { bidError = null, bidDraft = null, signError = null, signTyped = null } = {}) {
+export async function jobPage(env, user, id, q, { bidError = null, bidDraft = null, signError = null, signTyped = null, scheduleError = null, scheduleDraft = null } = {}) {
   const job = await jobById(env, id);
   const role = await roleOn(env, user, job);
   if (!role) fail(user ? 404 : 401, user ? "We couldn't find that job." : "Please sign in to see this job.");
@@ -205,6 +206,8 @@ export async function jobPage(env, user, id, q, { bidError = null, bidDraft = nu
     const b = await env.DB.prepare("SELECT b.*, c.business FROM bids b JOIN contractors c ON c.user_id = b.contractor_id WHERE b.id = ?").bind(job.awarded_bid_id).first();
     if (b) sum = { business: b.business, total: ms.reduce((t, m) => t + m.amount_cents, 0), stages: ms.length, start: b.start_on, days: b.days, warranty: b.warranty };
   }
+  const proposal = job.status === "awarded" ? await pendingProposal(env, job.id) : null;
+  if (role !== "bidder") add("schedule", "Dates", scheduleSection(job, ms, role, proposal, { error: scheduleError, draft: scheduleDraft }));
   if (a) add("agreement", "Agreement", agreementSection(job, a, role, user, { error: signError, typed: signTyped, sum }));
   if (ms.length && role !== "bidder") add("money", "Money", moneySection(env, job, ms, role, photos));
   if (role !== "bidder") add("tickets", "Tickets", ticketsSection(job, tickets, role));
@@ -215,7 +218,7 @@ export async function jobPage(env, user, id, q, { bidError = null, bidDraft = nu
       ${role === "customer" ? html`<label class="check"><input type="checkbox" name="on_time" checked> <span>Finished when they said they would</span></label>` : ""}
       <label class="field">A few words<textarea name="body"></textarea></label><button class="btn hi" type="submit">Send and close the loop</button></form>`}</section>`);
 
-  const step = await nextStep(env, user, job, role, { bids, mine, a, ms, tickets, myReview });
+  const step = await nextStep(env, user, job, role, { bids, mine, a, ms, tickets, myReview, proposal });
   return page({ user, title: job.title, body: html`<p class="label">${job.ref} · ${job.trade} · ${job.kind === "business" ? "Commercial" : "Home"}</p>${headline(job.title)}<p>${tag(job.status)}</p>
     ${step}<nav class="tabs sticky">${nav.map(([h, l]) => html`<a href="#${h}">${l}</a>`)}</nav>${sections}` });
 }

@@ -35,7 +35,7 @@ If the site was already deployed before this update, paste these one at a time:
 1. `git pull`
    Gets the new version.
 2. `npm.cmd run db:remote`
-   Adds the new tables (updates, password links, questions, reminders, email choices). Safe to run again; nothing
+   Adds the new tables (updates, password links, questions, reminders, email choices, stage dates). Safe to run again; nothing
    is removed.
 3. `npx.cmd wrangler deploy`
    Publishes it and switches on the daily run at 9 AM Edmonton (reminders, and approving finished stages after 7 days).

@@ -54,7 +54,8 @@ export function forTrades(user) {
 
 export function howPage(user) {
   return page({ user, title: "How it works", body: html`<section class="card narrow stack">${headline("How The Door Men works")}
-    <p>The Door Men runs the bidding, writes the agreement, holds the money for each stage and keeps the record of every message, a bit like a real estate brokerage handles a sale. We stay neutral: we don't represent the customer or the contractor, and we're not the general contractor.</p>
+    <p>The Door Men runs the bidding, writes the agreement and keeps the record of every message, a bit like a real estate brokerage handles a sale. We stay neutral: we don't represent the customer or the contractor, and we're not the general contractor.</p>
+    <h3>Your money</h3><p>You pay The Door Men, not the contractor, one stage at a time. We hold it and pay the contractor when you approve the stage. That's an agreement between you and us, Part B of every job agreement. <a href="/terms">Read the payment terms</a>.</p>
     <h3>Changes and disagreements</h3><p>There's no phone line for changing a job. Either side opens a ticket. We review it, propose a fair resolution, and send it to both. If both accept, it becomes part of the agreement. While a ticket about a stage is open, that stage's money stays held.</p>
     <h3>Signing</h3><p>You sign by typing your name. We record who signed, when, from where, and a fingerprint of the exact text. That's a valid electronic signature in Alberta; no separate signing service needed.</p></section>` });
 }
@@ -89,7 +90,7 @@ export function newJobPage(user, { error = null, vals = {} } = {}) {
         <div class="two"><label class="field">Your name<input name="name" autocomplete="name" required value="${vals.name || ""}"></label><label class="field">This is for<select name="customer_kind"><option value="home">My home</option><option value="business"${vals.customer_kind === "business" ? raw(" selected") : ""}>A business or building</option></select></label></div>
         <div class="two"><label class="field">Email<input name="email" type="email" autocomplete="email" required value="${vals.email || ""}"></label><label class="field">Phone (only the contractor you pick sees it)<input name="phone" type="tel" autocomplete="tel" value="${vals.phone || ""}"></label></div>
         <label class="field">Choose a password (10+ characters, a letter and a number)<input name="password" type="password" autocomplete="new-password" required minlength="10"></label>
-        <label class="check"><input type="checkbox" name="terms" required> <span>I agree to the <a href="/privacy" target="_blank">privacy notice and terms</a>, and that The Door Men keeps a record of messages on each job.</span></label>
+        <label class="check"><input type="checkbox" name="terms" required> <span>I agree to the <a href="/privacy" target="_blank">privacy notice</a> and <a href="/terms" target="_blank">payment terms</a>, and that The Door Men keeps a record of messages on each job.</span></label>
         <p class="fine">Already have an account? <a href="/signin?next=/jobs/new">Sign in</a> first.</p></div>`}
       <button class="btn hi" type="submit">Post my job</button>
     </form></section>` });

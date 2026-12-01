@@ -56,7 +56,7 @@ ${bare ? "" : html`<header class="top"><div class="wrap">
 <main class="wrap">${user && user.role !== "admin" ? html`<div class="installbar" data-install hidden><span>Put The Door Men on your home screen<span data-install-tip hidden>: tap Share, then <b>Add to Home Screen</b></span>.</span><span class="chips"><button class="btn sm solid" type="button" data-install-go hidden>Add it</button><button class="btn sm ghost" type="button" data-install-no>Not now</button></span></div>` : ""}${body}</main>
 ${bare ? "" : html`<footer class="foot"><div class="wrap">
   <p><b>The Door Men</b> · Edmonton, Alberta · One door for every job<span class="dot">.</span></p>
-  <p class="fine">We run the bids, the agreement, the money held for each stage and the record of every conversation. We are a neutral facilitator between customer and contractor, not the general contractor. <a href="/how">How it works</a> · <a href="/privacy">Privacy and terms</a></p>
+  <p class="fine">Customers pay The Door Men for each stage; we hold it and pay the contractor when the stage is approved. We run the bids, the agreement and the record of every conversation. We're neutral between customer and contractor, and not the general contractor. <a href="/how">How it works</a> · <a href="/terms">Payment terms</a> · <a href="/privacy">Privacy and terms</a></p>
 </div></footer>`}
 </body>
 </html>`;

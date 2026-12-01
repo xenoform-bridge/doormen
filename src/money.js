@@ -36,7 +36,7 @@ export function moneySection(env, job, ms, role, photos) {
       <div class="row"><span class="n">${m.seq}</span><span class="t"><b>${m.title}</b>${m.change_ticket_id ? html` <span class="flag">change order</span>` : ""}<br>${tag(m.status)}</span><b>${money(m.amount_cents)}</b></div>
       ${role === "contractor" || role === "admin" ? html`<p class="fine">Door Men fee ${money(p.fee)}${p.feeGst ? html` + GST ${money(p.feeGst)}` : ""} · contractor receives ${money(p.toContractor)}</p>` : ""}
       ${shots.length ? html`<div class="thumbs">${shots.map((f) => html`<a href="/files/${f.id}" target="_blank"><img src="/files/${f.id}" alt="${f.caption || "Photo"}" loading="lazy"></a>`)}</div>` : ""}
-      ${role === "customer" && next && next.id === m.id ? html`<form method="post" action="/stages/${m.id}/fund"><button class="btn hi" type="submit">Fund stage ${m.seq}: ${money(m.amount_cents)}</button><p class="fine">Pay by bank debit (recommended) or card. We hold it until you approve this stage.</p></form>` : ""}
+      ${role === "customer" && next && next.id === m.id ? html`<form method="post" action="/stages/${m.id}/fund"><button class="btn hi" type="submit">Fund stage ${m.seq}: ${money(m.amount_cents)}</button><p class="fine">You pay The Door Men, by bank debit (recommended) or card. We hold it and pay the contractor when you approve this stage. <a href="/terms">Payment terms</a></p></form>` : ""}
       ${role === "contractor" && ["funded"].includes(m.status) ? html`<form method="post" action="/stages/${m.id}/done" enctype="multipart/form-data" class="stack">
         <label class="field">Photos of the finished stage<input type="file" name="photos" accept="image/*" capture="environment" multiple data-shrink required></label>
         <label class="field">Note to the customer<input name="note" placeholder="Rough-in done and inspected. Ready for drywall."></label>
@@ -72,6 +72,7 @@ export async function fund(req, env, user, id, site) {
       line_items: [{ quantity: 1, price_data: { currency: "cad", unit_amount: m.amount_cents, product_data: { name: `${job.ref} stage ${m.seq}: ${m.title}` } } }],
       payment_intent_data: { transfer_group: job.ref, metadata: { doormen_stage: m.id, job: job.ref } },
       metadata: { doormen_stage: m.id },
+      custom_text: { submit: { message: `You're paying The Door Men. We hold this until you approve stage ${m.seq}, then pay the contractor, as the payment terms in your agreement say.` } },
       success_url: `${site}/jobs/${job.id}?paid=1#money`,
       cancel_url: `${site}/jobs/${job.id}#money`,
     }, { idempotencyKey: `fund-${m.id}-${Date.now() >> 16}` });

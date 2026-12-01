@@ -211,7 +211,7 @@ await check("choosing a bid declines the rest, sets up the stages and writes the
   assert.deepEqual(ms.map((m) => m.amount_cents), [240000, 410050]);
   assert.equal(ms.reduce((s, m) => s + m.fee_cents, 0), jobFee(650050));
   const a = q1("SELECT * FROM agreements WHERE job_id = ?", jobId);
-  assert.match(a.body, /neutral facilitator/); assert.match(a.body, /10101 Secret St NW/); assert.match(a.body, /change ticket/);
+  assert.match(a.body, /It is neutral/); assert.match(a.body, /10101 Secret St NW/); assert.match(a.body, /change ticket/);
   assert.equal((await pat.post(`/jobs/${jobId}/award`, { bid: bidId })).status, 400, "only once");
 });
 await check("the losing contractor loses access; the winner now sees the address", async () => {
@@ -548,6 +548,22 @@ await check("every job opens with the person's next step, dates in plain words, 
 await check("phones can add it to the home screen", async () => {
   const r = (await dana.get("/my")).text_;
   assert.match(r, /data-install hidden/); assert.match(r, /apple-touch-icon/);
+});
+await check("customers pay The Door Men: Part B of the agreement, the terms page, and Checkout all say so", async () => {
+  const { AUTO_RELEASE_DAYS } = await imp("terms.js");
+  const { AUTO_APPROVE_DAYS } = await imp("money.js");
+  assert.equal(AUTO_RELEASE_DAYS, AUTO_APPROVE_DAYS, "the terms and the daily run agree on the days");
+  const t = agreementText({ job: { ref: "DM-X", title: "T", address: "A", area: "B" }, customer: { name: "C", email: "c@x" }, contractor: { business: "K Co", name: "K", email: "k@x" }, bid: { scope: "S", total_cents: 1000 }, stages: [{ seq: 1, title: "One", amount_cents: 1000 }], date: "2026-12-01" });
+  assert.match(t, /PART B: PAYMENT TERMS WITH THE DOOR MEN/); assert.match(t, /The Customer pays each stage to The Door Men, not to the Contractor/);
+  assert.match(t, /each agrees to Part B with\nThe Door Men/); assert.match(t, /not the general contractor/);
+  const r = await browser().get("/terms");
+  assert.equal(r.status, 200); assert.match(r.text_, /How we hold your money/);
+  assert.match((await sam.get("/jobs/2")).text_, /Your agreement with The Door Men/);
+  env = { ...baseEnv, PAYMENTS: "stripe", STRIPE_SECRET_KEY: "sk_test_x" };
+  await sam.post(`/stages/${q1("SELECT id FROM milestones WHERE job_id = 2 AND seq = 23").id}/fund`, {});
+  env = baseEnv;
+  const c = calls.filter((x) => x.url.endsWith("/checkout/sessions")).pop().body;
+  assert.match(c["custom_text[submit][message]"], /You're paying The Door Men/);
 });
 await check("new contractors show years in business and New here", async () => {
   DB.raw.prepare("UPDATE contractors SET years = 12 WHERE user_id = 12").run();

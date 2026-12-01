@@ -1,5 +1,19 @@
 # Changes
 
+## 2026-12-01: customers pay The Door Men
+
+Roxanne's decision: The Door Men holds customer funds. The customer pays The Door Men, The Door Men pays the
+contractor when a stage is approved, and the customer (and the contractor) also agree with The Door Men.
+
+- The agreement now has two parts. Part A is the work, between customer and contractor. Part B is the payment terms
+  between The Door Men and each of them (`src/terms.js`): you pay The Door Men, it holds one stage at a time, and when
+  it pays out or refunds. Signing covers both, and the sign box says so.
+- Part B is shown in plain words on every agreement, on its own page (`/terms`), next to the fund button, on Stripe
+  Checkout, in the footer, on How it works, and in the sign-up and post-a-job tick box.
+- The money flow itself didn't change: the charge was already to The Door Men's Stripe account, with a transfer to
+  the contractor on approval.
+- DEPLOY.md: set Stripe payouts to manual so held money stays put, and five questions for the lawyer.
+
 ## 2026-12-01: second pass, easier still
 
 - Every job opens with "Your next step": one line saying what this person should do now, with the button.

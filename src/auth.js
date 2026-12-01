@@ -43,7 +43,7 @@ export function signupPage(as = "customer", { error = null, vals = {} } = {}) {
       ${field("Password (10+ characters, a letter and a number)", html`<input name="password" type="password" autocomplete="new-password" required minlength="10">`)}
       ${trade ? html`<fieldset class="field"><legend>What you do</legend><div class="chips">${TRADES.map((t) => html`<label class="chip"><input type="checkbox" name="trades" value="${t}"> ${t}</label>`)}</div></fieldset>
         ${field("Areas you cover", html`<input name="areas" placeholder="Edmonton, St. Albert, Sherwood Park" value="${vals.areas || ""}">`)}` : ""}
-      <label class="check"><input type="checkbox" name="terms" required> <span>I agree to the <a href="/privacy" target="_blank">privacy notice and terms</a>, and that The Door Men keeps a record of messages on each job.</span></label>
+      <label class="check"><input type="checkbox" name="terms" required> <span>I agree to the <a href="/privacy" target="_blank">privacy notice</a> and <a href="/terms" target="_blank">payment terms</a>, and that The Door Men keeps a record of messages on each job.</span></label>
       <button class="btn hi" type="submit">${trade ? "Apply to join" : "Create my account"}</button>
     </form>
     <p class="fine">Already have an account? <a href="/signin">Sign in</a>.</p>

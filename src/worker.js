@@ -21,6 +21,7 @@ import * as contractors from "./contractors.js";
 import * as deskMod from "./desk.js";
 import { serveFile } from "./files.js";
 import { need } from "./auth.js";
+import { termsPage } from "./terms.js";
 import * as tools from "./jobtools.js";
 import { unreadCount, updatesPage, emailChoice } from "./notify.js";
 
@@ -44,6 +45,7 @@ export async function handle(req, env, ctx) {
     if (G && p === "/for-trades") return jobs.forTrades(user);
     if (G && p === "/how") return jobs.howPage(user);
     if (G && p === "/privacy") return jobs.privacyPage(user);
+    if (G && p === "/terms") return termsPage(user);
     if (G && p === "/signin") return auth.signinPage({ next: url.searchParams.get("next") || "" });
     if (P && p === "/signin") return await auth.signin(req, env);
     if (G && p === "/signup") return auth.signupPage(url.searchParams.get("as") === "contractor" ? "contractor" : "customer");

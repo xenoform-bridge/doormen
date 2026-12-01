@@ -59,8 +59,8 @@ export function changeFee(oldTotalCents, deltaCents) {
 }
 
 /** Plain words for the fee, for contractors. */
-export function feeText() {
-  return "The Door Men's fee comes out of your payout: 5% of the first $5,000 of a job, 3% of the part up to $50,000, and 1.5% above that.";
+export function feeText({ whose = "your" } = {}) {
+  return `The Door Men's fee comes out of ${whose} payout: 5% of the first $5,000 of a job, 3% of the part up to $50,000, and 1.5% above that.`;
 }
 
 // Holding money (from the brief): a processor can only hold a payment for so long before it must pay out, and

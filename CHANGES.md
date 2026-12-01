@@ -1,5 +1,15 @@
 # Changes
 
+## 2026-12-01: protections for The Door Men in Part B
+
+Roxanne's ask: the customer and contractor indemnify The Door Men in a dispute, worded like lending contracts.
+
+- Part B now has B8 release and waiver (disputes about the work are between customer and contractor), B9 indemnity,
+  defend and hold harmless (legal fees included; the contractor also covers the work, crew, injury and liens), B10
+  limit of liability (held money plus fees received), B11 ticket and mediation first, and B12 what isn't taken away
+  (fraud, gross negligence, rights the law won't let anyone give up).
+- Shown in plain words on every agreement and on `/terms`. Added to the lawyer questions in DEPLOY.md.
+
 ## 2026-12-01: customers pay The Door Men
 
 Roxanne's decision: The Door Men holds customer funds. The customer pays The Door Men, The Door Men pays the

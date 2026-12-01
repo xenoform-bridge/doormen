@@ -73,6 +73,11 @@ Questions for your lawyer (the app doesn't answer these):
 4. Prompt Payment and Construction Lien Act: the 10% holdback and the 60-day lien period. Who keeps the holdback, and
    does paying The Door Men count as paying the contractor?
 5. That holding the money keeps The Door Men neutral and not the general contractor or the owner's agent.
+6. The protections in Part B (B8 release and waiver, B9 indemnity and hold harmless, B10 limit of liability, B11
+   ticket then mediation first, B12 carve-outs). They are modelled on lending-contract wording. Are they enforceable
+   against homeowners under Alberta's Consumer Protection Act (unfair practices), and does the electronic sign-up
+   show them clearly enough? No clause makes The Door Men impossible to sue; ask what else (insurance, a separate
+   company holding the money) would help.
 
 **Check it:** open the site on your phone, create a customer account, post a job with a photo.
 

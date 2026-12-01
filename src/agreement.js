@@ -107,7 +107,8 @@ export function agreementSection(job, a, role, user, { error = null, typed = nul
     <div class="summary doormen"><p class="label">Your agreement with The Door Men (Part B)</p>
       <p>${role === "contractor" ? "The customer pays The Door Men, not you," : "You pay The Door Men, not the contractor,"} one stage at a time before it starts. We hold it, and pay the contractor (less our fee, which the customer doesn't pay) when the stage is approved, or ${AUTO_DAYS} days after it's marked done if there's no answer and no ticket.</p>
       <p>We refund the customer only if both sides accept that in a ticket, agree to cancel before the stage starts, or a court orders it.</p>
-      <p>We're neutral: we hold the money and run tickets, but we don't do the work, aren't the general contractor and don't take either side. <a href="/terms">Read the payment terms</a></p></div>` : ""}
+      <p>We're neutral: we hold the money and run tickets, but we don't do the work, aren't the general contractor and don't take either side.</p>
+      <p>Disputes about the work are between the customer and the contractor. Each of you agrees not to bring those claims against The Door Men, to cover us if one is brought because of something you did, and that our liability is limited to the money we hold and the fees we received (B8 to B12). Rights the law doesn't let anyone give up still apply. <a href="/terms">Read the payment terms</a></p></div>` : ""}
     <details${mine ? raw(" open") : ""}><summary class="btn sm ghost">Read the full agreement, Parts A and B (the text you sign)</summary>
     <pre class="agreement">${a.body}</pre>
     <p class="fine">Fingerprint (SHA-256): <code>${a.body_sha256}</code></p></details>

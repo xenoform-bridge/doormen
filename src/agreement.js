@@ -52,8 +52,9 @@ export function agreementText({ job, customer, contractor, bid, stages, date }) 
     `4. DISAGREEMENTS`,
     `Either side can open a ticket at any time. The Door Men reviews it, proposes a resolution, and sends it to both`,
     `sides. While a ticket about a stage is open, the money for that stage stays held. If the proposal is declined,`,
-    `either side may take the matter to mediation or the courts of Alberta; held money stays held until both sides`,
-    `agree or a court orders otherwise.`,
+    `the dispute goes to mediation in Edmonton before anyone goes to court, as B11 says, with the mediation cost split`,
+    `equally between the Customer and the Contractor. Held money stays held until both sides agree or a court orders`,
+    `otherwise.`,
     ``,
     `5. WHO DOES WHAT`,
     `The Contractor is responsible for the work, its own crew and subcontractors, permits it is hired to pull, safety,`,
@@ -108,7 +109,7 @@ export function agreementSection(job, a, role, user, { error = null, typed = nul
       <p>${role === "contractor" ? "The customer pays The Door Men, not you," : "You pay The Door Men, not the contractor,"} one stage at a time before it starts. We hold it, and pay the contractor (less our fee, which the customer doesn't pay) when the stage is approved, or ${AUTO_DAYS} days after it's marked done if there's no answer and no ticket.</p>
       <p>We refund the customer only if both sides accept that in a ticket, agree to cancel before the stage starts, or a court orders it.</p>
       <p>We're neutral: we hold the money and run tickets, but we don't do the work, aren't the general contractor and don't take either side.</p>
-      <p>Disputes about the work are between the customer and the contractor. Each of you agrees not to bring those claims against The Door Men, to cover us if one is brought because of something you did, and that our liability is limited to the money we hold and the fees we received (B8 to B12). Rights the law doesn't let anyone give up still apply. <a href="/terms">Read the payment terms</a></p></div>` : ""}
+      <p>Disputes about the work are between the customer and the contractor. Each of you agrees not to bring those claims against The Door Men, to cover us if one is brought because of something you did, and that our liability is limited to the money we hold and the fees we received. Any dispute goes to mediation first, and the customer and contractor split the mediation and legal costs half and half; The Door Men pays none (B8 to B12). Rights the law doesn't let anyone give up still apply. <a href="/terms">Read the payment terms</a></p></div>` : ""}
     <details${mine ? raw(" open") : ""}><summary class="btn sm ghost">Read the full agreement, Parts A and B (the text you sign)</summary>
     <pre class="agreement">${a.body}</pre>
     <p class="fine">Fingerprint (SHA-256): <code>${a.body_sha256}</code></p></details>

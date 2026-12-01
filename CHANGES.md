@@ -6,7 +6,8 @@ Roxanne's ask: the customer and contractor indemnify The Door Men in a dispute, 
 
 - Part B now has B8 release and waiver (disputes about the work are between customer and contractor), B9 indemnity,
   defend and hold harmless (legal fees included; the contractor also covers the work, crew, injury and liens), B10
-  limit of liability (held money plus fees received), B11 ticket and mediation first, and B12 what isn't taken away
+  limit of liability (held money plus fees received), B11 ticket and mediation first for any dispute, with the
+  mediation and The Door Men's legal costs split equally between customer and contractor, and B12 what isn't taken away
   (fraud, gross negligence, rights the law won't let anyone give up).
 - Shown in plain words on every agreement and on `/terms`. Added to the lawyer questions in DEPLOY.md.
 

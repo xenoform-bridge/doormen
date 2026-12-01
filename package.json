@@ -1,0 +1,17 @@
+{
+  "name": "doormen",
+  "private": true,
+  "type": "module",
+  "description": "The Door Men: bidding platform for Edmonton homes and businesses",
+  "scripts": {
+    "dev": "wrangler dev",
+    "db:local": "wrangler d1 migrations apply doormen-db --local",
+    "seed:local": "wrangler d1 execute doormen-db --local --file seed/demo.sql",
+    "db:remote": "wrangler d1 migrations apply doormen-db --remote",
+    "deploy": "wrangler deploy",
+    "test": "node --no-warnings test/run.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.160.1"
+  }
+}

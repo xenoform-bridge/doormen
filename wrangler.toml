@@ -1,0 +1,36 @@
+# The Door Men on Cloudflare Workers + D1
+name = "doormen"
+main = "src/worker.js"
+compatibility_date = "2026-10-01"
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "doormen-db"
+database_id = "00000000-0000-0000-0000-000000000000"   # REPLACE with the id from: npx.cmd wrangler d1 create doormen-db
+migrations_dir = "migrations"
+
+# Daily run at 9 AM Edmonton (15:00 UTC): stage reminders and approval after 7 days with no answer
+[triggers]
+crons = ["0 15 * * *"]
+
+[vars]
+# SITE_URL = "https://thedoormen.ca"            # needed for links in emails
+# MAIL_FROM = "The Door Men <hello@thedoormen.ca>"   # a sender on a domain verified in Resend
+PAYMENTS = "simulated"                  # "stripe" once the Stripe platform account is ready (test keys only unless STRIPE_LIVE = "yes")
+ALLOW_SIMULATED_PAYMENTS = "yes"        # the test pay page; REMOVE before real customers use it
+# DOORMEN_GST_NUMBER = "123456789 RT0001"   # when set, GST is charged on The Door Men's fee
+# CLAUDE_MODEL = "claude-sonnet-5-5"        # model that drafts ticket resolutions
+
+# Secrets (npx.cmd wrangler secret put NAME), never in this file:
+#   SETUP_TOKEN            one-time phrase to create the first Door Men admin (POST /setup)
+#   RESEND_API_KEY         sends the email alerts (same service as Possession Day); without it, alerts wait in Updates
+#   ANTHROPIC_API_KEY      lets Claude draft ticket resolutions (without it, a plain starter draft is used)
+#   STRIPE_SECRET_KEY      sk_test_... (Connect platform account)
+#   STRIPE_WEBHOOK_SECRET  whsec_... for /stripe/webhook (events: checkout.session.completed, .async_payment_succeeded, .async_payment_failed)

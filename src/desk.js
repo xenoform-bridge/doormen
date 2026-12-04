@@ -4,6 +4,7 @@ import { page, html, headline, money, tag } from "./html.js";
 import { DOCS, credibility, badges, contractorRow } from "./contractors.js";
 import { notify } from "./notify.js";
 import { makeResetLink } from "./auth.js";
+import { lateStages, lateWords } from "./schedule.js";
 
 export async function desk(env, user) {
   const q = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).all()).results;
@@ -15,10 +16,12 @@ export async function desk(env, user) {
   const stuck = await q("SELECT m.*, j.ref, j.title, j.id jid FROM milestones m JOIN jobs j ON j.id = m.job_id WHERE (m.status = 'submitted' AND m.submitted_at < datetime('now','-3 days')) OR (m.status = 'approved') OR (m.status = 'funded' AND m.funded_at < datetime('now','-30 days')) ORDER BY m.id");
   const nobids = await q("SELECT j.* FROM jobs j WHERE j.status = 'open' AND j.created_at < datetime('now','-2 days') AND NOT EXISTS (SELECT 1 FROM bids b WHERE b.job_id = j.id AND b.status != 'withdrawn') ORDER BY j.id");
   const recent = await q("SELECT * FROM jobs ORDER BY id DESC LIMIT 12");
+  const late = await lateStages(env);
   return page({ user, title: "Desk", body: html`<p class="label">The Door Men · desk</p>${headline("What needs you today")}
-    <div class="desk"><a href="/desk/tickets"><b>${tickets.length}</b><span>Tickets to approve</span></a><a href="/desk/trades"><b>${applied.length}</b><span>Trades to vet</span></a><a href="/desk/trades"><b>${docs.n}</b><span>Checks to verify</span></a><div><b>${money(held.s)}</b><span>Held in ${held.n} stage${held.n === 1 ? "" : "s"}</span></div></div>
+    <div class="desk"><a href="/desk/tickets"><b>${tickets.length}</b><span>Tickets to approve</span></a><a href="/desk/trades"><b>${applied.length}</b><span>Trades to vet</span></a><a href="/desk/trades"><b>${docs.n}</b><span>Checks to verify</span></a><div><b>${money(held.s)}</b><span>Held in ${held.n} stage${held.n === 1 ? "" : "s"}</span></div><a href="#late"><b>${late.length}</b><span>Late stage${late.length === 1 ? "" : "s"}</span></a></div>
     <div class="grid2">
       <section class="card stack"><h2>Tickets</h2>${tickets.length ? html`<ul class="list">${tickets.map((t) => html`<li><a href="/tickets/${t.id}"><b>#${t.id} ${t.ref}</b> ${t.title}<br><span class="fine">${t.summary.slice(0, 90)}</span></a>${tag(t.status === "declined" ? "declined" : "drafted")}</li>`)}</ul>` : html`<p class="muted">None waiting.</p>`}</section>
+      <section class="card stack" id="late"><h2>Late stages</h2>${late.length ? html`<ul class="list">${late.map((m) => html`<li><a href="/jobs/${m.jid}#money"><b>${m.ref}</b> stage ${m.seq}: ${m.title}<br><span class="fine">${lateWords(m.late)} (${m.late.kind === "done" ? "done by " + day(m.due_on) : "fund by " + day(m.fund_by)}). Call both sides and log it.</span></a><b>${money(m.amount_cents)}</b></li>`)}</ul>` : html`<p class="muted">Every stage is on schedule.</p>`}</section>
       <section class="card stack"><h2>Money to watch</h2>${stuck.length ? html`<ul class="list">${stuck.map((m) => html`<li><a href="/jobs/${m.jid}#money"><b>${m.ref}</b> stage ${m.seq}: ${m.title}<br><span class="fine">${m.status === "approved" ? "Approved but not paid out: contractor hasn't connected payouts" : m.status === "submitted" ? "Customer hasn't answered in 3+ days" : "Held over 30 days: check the lien holdback question"}</span></a><b>${money(m.amount_cents)}</b></li>`)}</ul>` : html`<p class="muted">Nothing stuck.</p>`}</section>
       <section class="card stack"><h2>Jobs with no bids after 2 days</h2>${nobids.length ? html`<ul class="list">${nobids.map((j) => html`<li><a href="/jobs/${j.id}">${j.ref} · ${j.title}<br><span class="fine">${j.trade}, ${j.area}</span></a></li>`)}</ul>` : html`<p class="muted">Every open job has a bid.</p>`}</section>
       <section class="card stack" id="reset"><h2>Someone can't sign in?</h2><p class="fine">Make a one-hour link to choose a new password. It goes to their Updates (and email once it's on). You can also read it to them.</p>

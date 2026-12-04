@@ -21,7 +21,9 @@ import * as contractors from "./contractors.js";
 import * as deskMod from "./desk.js";
 import { serveFile } from "./files.js";
 import { need } from "./auth.js";
+import { termsPage } from "./terms.js";
 import * as tools from "./jobtools.js";
+import * as schedule from "./schedule.js";
 import { unreadCount, updatesPage, emailChoice } from "./notify.js";
 
 export async function handle(req, env, ctx) {
@@ -44,6 +46,7 @@ export async function handle(req, env, ctx) {
     if (G && p === "/for-trades") return jobs.forTrades(user);
     if (G && p === "/how") return jobs.howPage(user);
     if (G && p === "/privacy") return jobs.privacyPage(user);
+    if (G && p === "/terms") return termsPage(user);
     if (G && p === "/signin") return auth.signinPage({ next: url.searchParams.get("next") || "" });
     if (P && p === "/signin") return await auth.signin(req, env);
     if (G && p === "/signup") return auth.signupPage(url.searchParams.get("as") === "contractor" ? "contractor" : "customer");
@@ -84,6 +87,10 @@ export async function handle(req, env, ctx) {
         try { return await agreement.sign(req, env, user, id); }
         catch (e) { if (e.signTyped != null) return await jobs.jobPage(env, user, id, url.searchParams, { signError: e.message, signTyped: e.signTyped }); throw e; }
       }
+      if (P && sub === "/schedule") {
+        try { return await schedule.propose(req, env, user, id); }
+        catch (e) { if (e.scheduleDraft) return await jobs.jobPage(env, user, id, url.searchParams, { scheduleError: e.message, scheduleDraft: e.scheduleDraft }); throw e; }
+      }
       if (P && sub === "/messages") return await loop.postMessage(req, env, user, id);
       if (P && sub === "/contacts") return await loop.addContact(req, env, user, id);
       if (P && sub === "/photos") return await jobs.addPhotos(req, env, user, id);
@@ -91,6 +98,7 @@ export async function handle(req, env, ctx) {
       if (G && sub === "/tickets/new") return await tickets.newTicketPage(env, user, id, url.searchParams.get("stage"));
       if (P && sub === "/tickets") return await tickets.openTicket(req, env, user, id, ctx);
     }
+    if (P && (m = p.match(/^\/jobs\/(\d+)\/schedule\/(accept|decline)$/))) return m[2] === "accept" ? await schedule.accept(req, env, user, m[1], agreement.createAgreement) : await schedule.decline(req, env, user, m[1]);
     if ((m = p.match(/^\/stages\/(\d+)\/(fund|done|approve|refund|nudge)$/)) && P) {
       const [, id, act] = m;
       if (act === "fund") return await moneyMod.fund(req, env, user, id, site);
@@ -133,9 +141,12 @@ export async function handle(req, env, ctx) {
   }
 }
 
-// Daily: stage reminders (day 3 and 6) and approval after 7 days with no answer and no ticket
+// Daily: stage reminders (day 3 and 6), approval after 7 days with no answer and no ticket, and late stages flagged
 export async function scheduled(event, env, ctx) {
-  const work = moneyMod.dailyStages(env).catch((e) => console.log("daily run failed", e && e.message));
+  const work = Promise.all([
+    moneyMod.dailyStages(env).catch((e) => console.log("daily run failed", e && e.message)),
+    schedule.dailySchedule(env).catch((e) => console.log("late-stage check failed", e && e.message)),
+  ]);
   if (ctx && ctx.waitUntil) ctx.waitUntil(work); else await work;
 }
 

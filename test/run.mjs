@@ -211,7 +211,7 @@ await check("choosing a bid declines the rest, sets up the stages and writes the
   assert.deepEqual(ms.map((m) => m.amount_cents), [240000, 410050]);
   assert.equal(ms.reduce((s, m) => s + m.fee_cents, 0), jobFee(650050));
   const a = q1("SELECT * FROM agreements WHERE job_id = ?", jobId);
-  assert.match(a.body, /neutral facilitator/); assert.match(a.body, /10101 Secret St NW/); assert.match(a.body, /change ticket/);
+  assert.match(a.body, /It is neutral/); assert.match(a.body, /10101 Secret St NW/); assert.match(a.body, /change ticket/);
   assert.equal((await pat.post(`/jobs/${jobId}/award`, { bid: bidId })).status, 400, "only once");
 });
 await check("the losing contractor loses access; the winner now sees the address", async () => {
@@ -548,6 +548,70 @@ await check("every job opens with the person's next step, dates in plain words, 
 await check("phones can add it to the home screen", async () => {
   const r = (await dana.get("/my")).text_;
   assert.match(r, /data-install hidden/); assert.match(r, /apple-touch-icon/);
+});
+await check("customers pay The Door Men: Part B of the agreement, the terms page, and Checkout all say so", async () => {
+  const { AUTO_RELEASE_DAYS } = await imp("terms.js");
+  const { AUTO_APPROVE_DAYS } = await imp("money.js");
+  assert.equal(AUTO_RELEASE_DAYS, AUTO_APPROVE_DAYS, "the terms and the daily run agree on the days");
+  const t = agreementText({ job: { ref: "DM-X", title: "T", address: "A", area: "B" }, customer: { name: "C", email: "c@x" }, contractor: { business: "K Co", name: "K", email: "k@x" }, bid: { scope: "S", total_cents: 1000 }, stages: [{ seq: 1, title: "One", amount_cents: 1000 }], date: "2026-12-01" });
+  assert.match(t, /PART B: PAYMENT TERMS WITH THE DOOR MEN/); assert.match(t, /The Customer pays each stage to The Door Men, not to the Contractor/);
+  assert.match(t, /each agrees to Part B with\nThe Door Men/); assert.match(t, /three parties to this one agreement/); assert.match(t, /The Door Men is a party to this agreement/); assert.match(t, /not the general contractor/); assert.match(t, /RELEASE AND WAIVER/); assert.match(t, /MEDIATION FIRST/); assert.match(t, /The Door Men pays no mediation or legal costs/); assert.match(t, /indemnify, defend and hold harmless/); assert.match(t, /LIMIT OF THE DOOR MEN'S LIABILITY/); assert.match(t, /does\nnot allow to be limited|not allow to be limited/);
+  const r = await browser().get("/terms");
+  assert.equal(r.status, 200); assert.match(r.text_, /How we hold your money/); assert.match(r.text_, /Disputes about the work are between you and the other side/);
+  assert.match((await sam.get("/jobs/2")).text_, /Your agreement with The Door Men/);
+  env = { ...baseEnv, PAYMENTS: "stripe", STRIPE_SECRET_KEY: "sk_test_x" };
+  await sam.post(`/stages/${q1("SELECT id FROM milestones WHERE job_id = 2 AND seq = 23").id}/fund`, {});
+  env = baseEnv;
+  const c = calls.filter((x) => x.url.endsWith("/checkout/sessions")).pop().body;
+  assert.match(c["custom_text[submit][message]"], /You're paying The Door Men/);
+});
+await check("stages have agreed dates: both sides can change them before signing, any number of stages, and late stages are flagged", async () => {
+  const { today, datesFrom } = await imp("schedule.js");
+  const plus = (n) => { const d = new Date(today() + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const r0 = await pat.post("/jobs", { title: "Rebuild deck", trade: "Fencing and decks", description: "Old deck, 12 by 16.", area: "Glenora, Edmonton", address: "10101 Secret St NW", days: "7" }, { multipart: true });
+  const j = Number(r0.headers.get("location").match(/\/jobs\/(\d+)/)[1]);
+  const bad = await dana.post(`/jobs/${j}/bid`, { scope: "Deck", t0: "Frame", a0: "3000", d0: "45" });
+  assert.match(bad.text_, /days must be a number from 1 to 30/);
+  assert.equal((await dana.post(`/jobs/${j}/bid`, { scope: "New deck.", start_on: plus(10), t0: "Frame", a0: "3000", d0: "5", t1: "Boards", a1: "2000", d1: "4", t2: "Rails", a2: "1000", d2: "3" })).status, 303);
+  const bid = q1("SELECT * FROM bids WHERE job_id = ?", j);
+  assert.equal(bid.days, 12, "days on site from the stages");
+  await pat.post(`/jobs/${j}/award`, { bid: bid.id });
+  const sch = DB.raw.prepare("SELECT s.* FROM milestones m JOIN stage_schedule s ON s.milestone_id = m.id WHERE m.job_id = ? ORDER BY m.seq").all(j);
+  assert.deepEqual(sch.map((x) => [x.fund_by, x.due_on]), datesFrom(plus(10), [5, 4, 3]).map((x) => [x.fund_by, x.due_on]));
+  let a = q1("SELECT * FROM agreements WHERE job_id = ? ORDER BY version DESC", j);
+  assert.match(a.body, /funded by .*, done by /); assert.match(a.body, /A date changes only by a change ticket both accept/);
+  assert.match((await pat.get("/jobs/" + j)).text_, /Stages and dates/);
+  // the customer proposes six stages; a total that doesn't match the price is refused and what they typed stays
+  const rows = {}; const amts = [1000, 1000, 1000, 1000, 1000, 1000];
+  amts.forEach((x, i) => { rows["t" + i] = "Part " + (i + 1); rows["a" + i] = String(x); rows["f" + i] = plus(10 + i * 3); rows["u" + i] = plus(12 + i * 3); });
+  const wrong = await pat.post(`/jobs/${j}/schedule`, { ...rows, a5: "999" });
+  assert.match(wrong.text_, /add up to \$5,999, but the price is \$6,000/); assert.match(wrong.text_, /value="Part 6"/);
+  assert.equal((await pat.post(`/jobs/${j}/schedule`, { ...rows, note: "Smaller stages please" })).status, 303);
+  assert.equal(q1("SELECT COUNT(*) n FROM notifications WHERE user_id = 10 AND text LIKE 'The customer proposed a change to the stages%'").n, 1);
+  assert.match((await dana.get("/jobs/" + j)).text_, /The customer proposed a change/);
+  const signTry = await pat.post(`/jobs/${j}/sign`, { sha: a.body_sha256, typed: "Pat Homeowner", agree: "on" });
+  assert.match(signTry.text_, /waiting for an answer/, "no signing while a change waits");
+  assert.equal((await pat.post(`/jobs/${j}/schedule/accept`, {})).status, 400, "you can't accept your own change");
+  assert.equal((await dana.post(`/jobs/${j}/schedule/accept`, {})).status, 303);
+  const ms = DB.raw.prepare("SELECT * FROM milestones WHERE job_id = ? ORDER BY seq").all(j);
+  assert.equal(ms.length, 6); assert.equal(ms.reduce((t, m) => t + m.fee_cents, 0), jobFee(600000));
+  a = q1("SELECT * FROM agreements WHERE job_id = ? ORDER BY version DESC", j);
+  assert.equal(a.version, 2); assert.match(a.body, /Stage 6: Part 6/);
+  // both sign; stage 1 is funded but runs past its date: both sides and the desk hear once, and the desk lists it
+  await pat.post(`/jobs/${j}/sign`, { sha: a.body_sha256, typed: "Pat Homeowner", agree: "on" });
+  await dana.post(`/jobs/${j}/sign`, { sha: a.body_sha256, typed: "Dana Tiler", agree: "on" });
+  assert.equal(q1("SELECT status FROM jobs WHERE id = ?", j).status, "active");
+  assert.equal((await dana.post(`/jobs/${j}/schedule`, rows)).status, 400, "after signing, dates change by ticket");
+  DB.raw.prepare("UPDATE milestones SET status = 'funded', funded_at = datetime('now') WHERE id = ?").run(ms[0].id);
+  DB.raw.prepare("UPDATE stage_schedule SET fund_by = ?, due_on = ? WHERE milestone_id = ?").run(plus(-6), plus(-2), ms[0].id);
+  const { dailySchedule } = await imp("schedule.js");
+  env = baseEnv;
+  assert.equal((await dailySchedule(env)).flagged, 1); assert.equal((await dailySchedule(env)).flagged, 0, "once");
+  assert.equal(q1("SELECT COUNT(*) n FROM notifications WHERE job_id = ? AND text LIKE 'Stage 1 (Part 1)%isn''t marked done yet%'", j).n >= 2, true);
+  assert.match((await pat.get("/jobs/" + j)).text_, /Late: due 2 days ago/);
+  const d = await office.get("/desk");
+  assert.match(d.text_, /Late stages/); assert.match(d.text_, /stage 1: Part 1/);
+  DB.raw.prepare("UPDATE jobs SET status = 'closed' WHERE id = ?").run(j);
 });
 await check("new contractors show years in business and New here", async () => {
   DB.raw.prepare("UPDATE contractors SET years = 12 WHERE user_id = 12").run();

@@ -11,19 +11,20 @@ const STAGE_HINTS = ["e.g. Deposit and materials", "e.g. Main work", "e.g. Finis
 /** True once the job's bidding window has passed. */
 export const biddingClosed = (job) => !!job.bids_close_at && job.bids_close_at.replace("T", " ") < new Date().toISOString().replace("T", " ").slice(0, 19);
 
-export const MAX_STAGES = 8;
+export { MAX_STAGES } from "./schedule.js";
+import { MAX_STAGES, scheduleFromBid } from "./schedule.js";
 
 export async function bidsFor(env, jobId) {
   const bids = (await env.DB.prepare("SELECT b.*, c.business, u.name FROM bids b JOIN contractors c ON c.user_id = b.contractor_id JOIN users u ON u.id = b.contractor_id WHERE b.job_id = ? ORDER BY b.status = 'withdrawn', b.total_cents").bind(jobId).all()).results;
-  for (const b of bids) b.stages = (await env.DB.prepare("SELECT * FROM bid_milestones WHERE bid_id = ? ORDER BY seq").bind(b.id).all()).results;
+  for (const b of bids) b.stages = (await env.DB.prepare("SELECT bm.*, d.days FROM bid_milestones bm LEFT JOIN bid_stage_days d ON d.bid_id = bm.bid_id AND d.seq = bm.seq WHERE bm.bid_id = ? ORDER BY bm.seq").bind(b.id).all()).results;
   return bids;
 }
 
 /** The bid form. `draft` holds what the contractor typed when a send didn't go through, so nothing is lost. */
 export function bidForm(job, mine, { error = null, draft = null } = {}) {
-  let st = mine ? mine.stages.map((s) => ({ title: s.title, amt: (s.amount_cents / 100).toFixed(2).replace(/\.00$/, "") })) : [];
-  if (draft) { st = []; for (let i = 0; i < MAX_STAGES; i++) if (draft["t" + i] || draft["a" + i]) st[i] = { title: draft["t" + i] || "", amt: draft["a" + i] || "" }; mine = { ...(mine || {}), ...draft }; }
-  const rows = Array.from({ length: MAX_STAGES }, (_, i) => st[i] || null);
+  let st = mine ? mine.stages.map((s) => ({ title: s.title, amt: (s.amount_cents / 100).toFixed(2).replace(/\.00$/, ""), days: s.days || "" })) : [];
+  if (draft) { st = []; for (let i = 0; i < MAX_STAGES; i++) if (draft["t" + i] || draft["a" + i] || draft["d" + i]) st.push({ title: draft["t" + i] || "", amt: draft["a" + i] || "", days: draft["d" + i] || "" }); mine = { ...(mine || {}), ...draft }; }
+  const rows = [...st, ...Array.from({ length: Math.max(1, 3 - st.length) }, () => null)];
   return html`<form method="post" action="/jobs/${job.id}/bid" class="card stack" data-bidform>
     <h2>${mine && mine.id ? "Change your bid" : "Your bid"}</h2>
     ${error ? html`<p class="err">${error}</p>` : ""}
@@ -31,12 +32,12 @@ export function bidForm(job, mine, { error = null, draft = null } = {}) {
     <label class="field">Not included<input name="excludes" value="${mine?.excludes || ""}" placeholder="Tile purchase, permit fees, drywall outside the tub area"></label>
     <div class="two"><label class="field">Can start<input name="start_on" type="date" value="${mine?.start_on || ""}"></label><label class="field">Days on site<input name="days" inputmode="numeric" value="${mine?.days || ""}"></label></div>
     <label class="field">Warranty you give<input name="warranty" value="${mine?.warranty || ""}" placeholder="1 year on workmanship"></label>
-    <fieldset class="field"><legend>Stages and what each costs (the customer funds one stage at a time)</legend>
-      <div class="stages">${rows.map((s, i) => html`<div class="stage${s || i < 3 ? "" : " more"}"><span class="n">${i + 1}</span><input name="t${i}" placeholder="${STAGE_HINTS[i] || "Stage " + (i + 1)}" value="${s?.title || ""}"><input name="a${i}" inputmode="decimal" placeholder="$" value="${s?.amt || ""}" data-amt></div>`)}</div>
+    <fieldset class="field"><legend>Stages: what each costs and how many days it takes (the customer funds one stage at a time)</legend>
+      <div class="stages">${rows.map((s, i) => html`<div class="stage"><span class="n">${i + 1}</span><input name="t${i}" placeholder="${STAGE_HINTS[i] || "Stage " + (i + 1)}" value="${s?.title || ""}" aria-label="Stage ${i + 1} name"><input name="a${i}" inputmode="decimal" placeholder="$" value="${s?.amt || ""}" data-amt aria-label="Stage ${i + 1} amount"><input name="d${i}" inputmode="numeric" placeholder="Days" value="${s?.days || ""}" aria-label="Stage ${i + 1} days"></div>`)}</div>
       <button class="btn sm ghost" type="button" data-morestages>Add a stage</button>
     </fieldset>
     <p class="calc">Bid total <b data-total>$0</b> · Door Men fee <b data-fee>$0</b> · You receive <b data-net>$0</b></p>
-    <p class="fine">${feeText()} Keep each stage to about ${MAX_MILESTONE_DAYS} days of work: money is held for one stage at a time. Prices include GST if you charge it.</p>
+    <p class="fine">${feeText()} Add as many stages as you like, each ${MAX_MILESTONE_DAYS} days or less: money is held for one stage at a time. Your start date and each stage's days set the dates in the agreement, and the customer can propose changes before you both sign. Prices include GST if you charge it.</p>
     <button class="btn hi" type="submit">${mine && mine.id ? "Update my bid" : "Send my bid"}</button>
   </form>`;
 }
@@ -61,11 +62,14 @@ async function saveBid(req, env, user, job, f) {
     if (!t || !a) fail(400, `Stage ${i + 1} needs both a name and an amount.`);
     const cents = dollarsToCents(a);
     if (cents < 100) fail(400, `Stage ${i + 1} must be at least $1.`);
-    stages.push({ title: t, cents });
+    const d = String(f["d" + i] || "").trim();
+    const sd = d ? parseInt(d, 10) : null;
+    if (d && !(sd >= 1 && sd <= MAX_MILESTONE_DAYS)) fail(400, `Stage ${i + 1}'s days must be a number from 1 to ${MAX_MILESTONE_DAYS}.`);
+    stages.push({ title: t, cents, days: sd });
   }
   if (!stages.length) fail(400, "Add at least one stage with its price.");
   const total = stages.reduce((s, x) => s + x.cents, 0);
-  const days = f.days ? Math.max(1, Math.min(999, parseInt(f.days, 10) || 1)) : null;
+  const days = f.days ? Math.max(1, Math.min(999, parseInt(f.days, 10) || 1)) : stages.every((s) => s.days) ? stages.reduce((t, s) => t + s.days, 0) : null;
   const start = /^\d{4}-\d{2}-\d{2}$/.test(f.start_on || "") ? f.start_on : null;
   const old = await env.DB.prepare("SELECT id FROM bids WHERE job_id = ? AND contractor_id = ?").bind(job.id, user.id).first();
   let bidId;
@@ -74,12 +78,16 @@ async function saveBid(req, env, user, job, f) {
     await env.DB.batch([
       env.DB.prepare("UPDATE bids SET total_cents = ?, start_on = ?, days = ?, scope = ?, excludes = ?, warranty = ?, status = 'submitted', created_at = datetime('now') WHERE id = ?").bind(total, start, days, scope, clean(f.excludes, 500), clean(f.warranty, 200), bidId),
       env.DB.prepare("DELETE FROM bid_milestones WHERE bid_id = ?").bind(bidId),
+      env.DB.prepare("DELETE FROM bid_stage_days WHERE bid_id = ?").bind(bidId),
     ]);
   } else {
     const r = await env.DB.prepare("INSERT INTO bids (job_id, contractor_id, total_cents, start_on, days, scope, excludes, warranty) VALUES (?,?,?,?,?,?,?,?)").bind(job.id, user.id, total, start, days, scope, clean(f.excludes, 500), clean(f.warranty, 200)).run();
     bidId = r.meta.last_row_id;
   }
-  await env.DB.batch(stages.map((s, i) => env.DB.prepare("INSERT INTO bid_milestones (bid_id, seq, title, amount_cents) VALUES (?,?,?,?)").bind(bidId, i + 1, s.title, s.cents)));
+  await env.DB.batch([
+    ...stages.map((s, i) => env.DB.prepare("INSERT INTO bid_milestones (bid_id, seq, title, amount_cents) VALUES (?,?,?,?)").bind(bidId, i + 1, s.title, s.cents)),
+    ...stages.filter((s) => s.days).map((s) => env.DB.prepare("INSERT INTO bid_stage_days (bid_id, seq, days) VALUES (?,?,?)").bind(bidId, stages.indexOf(s) + 1, s.days)),
+  ]);
   await audit(env, user, job.id, old ? "bid_updated" : "bid_sent", money(total), req);
   await notify(env, job.customer_id, { jobId: job.id, text: `${old ? "A bid was updated" : "New bid"} on ${job.title}: ${money(total)}. Compare the bids side by side.`, link: `/jobs/${job.id}#bids` });
   return redirect(`/jobs/${job.id}#bids`);
@@ -111,6 +119,7 @@ export async function award(req, env, user, jobId) {
     env.DB.prepare("UPDATE bids SET status = 'declined' WHERE job_id = ? AND id != ? AND status = 'submitted'").bind(job.id, bid.id),
     ...stages.map((s, i) => env.DB.prepare("INSERT INTO milestones (job_id, seq, title, amount_cents, fee_cents) VALUES (?,?,?,?,?)").bind(job.id, s.seq, s.title, s.amount_cents, fees[i])),
   ]);
+  await scheduleFromBid(env, job, bid);
   await createAgreement(env, await jobById(env, job.id));
   await audit(env, user, job.id, "awarded", `bid ${bid.id}, ${money(bid.total_cents)}`, req);
   await notify(env, bid.contractor_id, { jobId: job.id, text: `You won ${job.title} (${money(bid.total_cents)}). Read the agreement and sign it.`, link: `/jobs/${job.id}#agreement` });

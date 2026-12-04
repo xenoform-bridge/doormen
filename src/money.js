@@ -8,6 +8,8 @@ import { stripe, stripeOn, simulatedOn, verifyWebhook } from "./stripe.js";
 import { payout } from "./fees.js";
 import { saveUploads, listFiles } from "./files.js";
 import { notify, notifyParties } from "./notify.js";
+import { lateness, lateWords } from "./schedule.js";
+import { day } from "./lib.js";
 
 // A finished stage the customer doesn't answer is approved on its own after this many days (reminders on day 3 and 6).
 // Opening a ticket stops the clock. Written into the agreement.
@@ -16,7 +18,7 @@ export const AUTO_APPROVE_DAYS = 7;
 const gstOn = (env) => !!env.DOORMEN_GST_NUMBER;
 
 export async function stagesOf(env, jobId) {
-  return (await env.DB.prepare("SELECT * FROM milestones WHERE job_id = ? ORDER BY seq").bind(jobId).all()).results;
+  return (await env.DB.prepare("SELECT m.*, s.fund_by, s.due_on FROM milestones m LEFT JOIN stage_schedule s ON s.milestone_id = m.id WHERE m.job_id = ? ORDER BY m.seq").bind(jobId).all()).results;
 }
 const nextToFund = (ms) => ms.find((m) => ["pending", "funding"].includes(m.status) && ms.filter((x) => x.seq < m.seq).every((x) => ["released", "approved", "refunded"].includes(x.status)));
 
@@ -33,10 +35,10 @@ export function moneySection(env, job, ms, role, photos) {
     ${role === "contractor" && next && next.status === "pending" && !busy ? html`<div class="notice">Stage ${next.seq} isn't funded yet. <form method="post" action="/stages/${next.id}/nudge" class="inline"><button class="btn sm solid" type="submit">Ask the customer to fund it</button></form></div>` : ""}
     <div class="desk"><div><b>${money(total)}</b><span>Job total</span></div><div><b>${money(held)}</b><span>Held now</span></div><div><b>${money(paid)}</b><span>Paid to contractor</span></div></div>
     <ol class="ms">${ms.map((m) => { const p = payout(m.amount_cents, m.fee_cents, { gst: gstOn(env) }); const shots = photos.filter((f) => f.milestone_id === m.id); return html`<li class="${m.status}">
-      <div class="row"><span class="n">${m.seq}</span><span class="t"><b>${m.title}</b>${m.change_ticket_id ? html` <span class="flag">change order</span>` : ""}<br>${tag(m.status)}</span><b>${money(m.amount_cents)}</b></div>
+      <div class="row"><span class="n">${m.seq}</span><span class="t"><b>${m.title}</b>${m.change_ticket_id ? html` <span class="flag">change order</span>` : ""}<br>${tag(m.status)}${(() => { const l = lateness(m, ms, job.status); return l ? html` <span class="st bad">${lateWords(l)}</span>` : ""; })()}${m.due_on && !["released", "refunded"].includes(m.status) ? html`<br><span class="fine">Fund by ${day(m.fund_by)} · done by ${day(m.due_on)}</span>` : ""}</span><b>${money(m.amount_cents)}</b></div>
       ${role === "contractor" || role === "admin" ? html`<p class="fine">Door Men fee ${money(p.fee)}${p.feeGst ? html` + GST ${money(p.feeGst)}` : ""} · contractor receives ${money(p.toContractor)}</p>` : ""}
       ${shots.length ? html`<div class="thumbs">${shots.map((f) => html`<a href="/files/${f.id}" target="_blank"><img src="/files/${f.id}" alt="${f.caption || "Photo"}" loading="lazy"></a>`)}</div>` : ""}
-      ${role === "customer" && next && next.id === m.id ? html`<form method="post" action="/stages/${m.id}/fund"><button class="btn hi" type="submit">Fund stage ${m.seq}: ${money(m.amount_cents)}</button><p class="fine">Pay by bank debit (recommended) or card. We hold it until you approve this stage.</p></form>` : ""}
+      ${role === "customer" && next && next.id === m.id ? html`<form method="post" action="/stages/${m.id}/fund"><button class="btn hi" type="submit">Fund stage ${m.seq}: ${money(m.amount_cents)}</button><p class="fine">You pay The Door Men, by bank debit (recommended) or card. We hold it and pay the contractor when you approve this stage. <a href="/terms">Payment terms</a></p></form>` : ""}
       ${role === "contractor" && ["funded"].includes(m.status) ? html`<form method="post" action="/stages/${m.id}/done" enctype="multipart/form-data" class="stack">
         <label class="field">Photos of the finished stage<input type="file" name="photos" accept="image/*" capture="environment" multiple data-shrink required></label>
         <label class="field">Note to the customer<input name="note" placeholder="Rough-in done and inspected. Ready for drywall."></label>
@@ -72,6 +74,7 @@ export async function fund(req, env, user, id, site) {
       line_items: [{ quantity: 1, price_data: { currency: "cad", unit_amount: m.amount_cents, product_data: { name: `${job.ref} stage ${m.seq}: ${m.title}` } } }],
       payment_intent_data: { transfer_group: job.ref, metadata: { doormen_stage: m.id, job: job.ref } },
       metadata: { doormen_stage: m.id },
+      custom_text: { submit: { message: `You're paying The Door Men. We hold this until you approve stage ${m.seq}, then pay the contractor, as the payment terms in your agreement say.` } },
       success_url: `${site}/jobs/${job.id}?paid=1#money`,
       cancel_url: `${site}/jobs/${job.id}#money`,
     }, { idempotencyKey: `fund-${m.id}-${Date.now() >> 16}` });

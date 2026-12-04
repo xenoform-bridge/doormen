@@ -1,5 +1,44 @@
 # Changes
 
+## 2026-12-01: scheduled stages and releases
+
+Roxanne's ask: scheduled milestones and fund releases that both sides set and agree, as many as they want, so a job
+can't get out of control.
+
+- The bid now has days for each stage; with the start date they set a fund-by and a done-by date for every stage.
+- Before signing, either side can propose a change to the stages, amounts and dates (any number of stages, each 30
+  days or less, adding up to the price). It takes effect only when the other side accepts; signing waits until then.
+  Accepting issues a new agreement version with the dates in it.
+- The agreement lists each stage's dates and says a date changes only by a change ticket both accept.
+- Late stages (not funded or not done by the date): both sides and the desk are told once, the stage shows "Late" on
+  the job, and the desk has a "Late stages" list. Nothing moves money on its own (Roxanne's choice).
+- New tables: `migrations/0004_schedule.sql`.
+
+## 2026-12-01: protections for The Door Men in Part B
+
+Roxanne's ask: the customer and contractor indemnify The Door Men in a dispute, worded like lending contracts.
+
+- Part B now has B8 release and waiver (disputes about the work are between customer and contractor), B9 indemnity,
+  defend and hold harmless (legal fees included; the contractor also covers the work, crew, injury and liens), B10
+  limit of liability (held money plus fees received), B11 ticket and mediation first for any dispute, with the
+  mediation and The Door Men's legal costs split equally between customer and contractor, and B12 what isn't taken away
+  (fraud, gross negligence, rights the law won't let anyone give up).
+- Shown in plain words on every agreement and on `/terms`. Added to the lawyer questions in DEPLOY.md.
+
+## 2026-12-01: customers pay The Door Men
+
+Roxanne's decision: The Door Men holds customer funds. The customer pays The Door Men, The Door Men pays the
+contractor when a stage is approved, and the customer (and the contractor) also agree with The Door Men.
+
+- The agreement now has two parts. Part A is the work, between customer and contractor. Part B is the payment terms
+  between The Door Men and each of them (`src/terms.js`): you pay The Door Men, it holds one stage at a time, and when
+  it pays out or refunds. Signing covers both, and the sign box says so.
+- Part B is shown in plain words on every agreement, on its own page (`/terms`), next to the fund button, on Stripe
+  Checkout, in the footer, on How it works, and in the sign-up and post-a-job tick box.
+- The money flow itself didn't change: the charge was already to The Door Men's Stripe account, with a transfer to
+  the contractor on approval.
+- DEPLOY.md: set Stripe payouts to manual so held money stays put, and five questions for the lawyer.
+
 ## 2026-12-01: second pass, easier still
 
 - Every job opens with "Your next step": one line saying what this person should do now, with the button.

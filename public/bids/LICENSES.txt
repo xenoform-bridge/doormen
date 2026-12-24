@@ -1,0 +1,4 @@
+pdf-lib.min.js: pdf-lib, MIT licence, https://github.com/Hopding/pdf-lib
+fontkit.umd.min.js: @pdf-lib/fontkit, MIT licence, https://github.com/Hopding/fontkit
+archivo-*.ttf: Archivo, SIL Open Font License 1.1, https://github.com/Omnibus-Type/Archivo
+  (static weights cut from the variable font, with letter substitutions taken out so PDFs print right)

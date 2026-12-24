@@ -1,5 +1,21 @@
 # Changes
 
+## 2026-12-24: invited bids, the front door
+
+- The Door Men can send a job straight to trades it knows. Each trade gets a private link, no account: photos of each repair,
+  one price, two dates, a name and a finger signature. It saves as a signed PDF. No payments in this step.
+- The desk side is at `/desk/bids`, behind the admin sign-in: make a job, get each trade's link and text, compare, ask, approve and sign.
+- A trade sees the job and their own bid, nothing else (`tradeView` in src/invites.js is the one place that decides). The private
+  note, other bids, how many trades were asked and contact details never leave the desk. These invited trades do see the street address.
+- Links are 24 random letters; only a hash is kept. Asking for a link again makes another, and the first keeps working. Taking a
+  trade off, or deleting the job, stops its links.
+- Each signature is added, never written over, with the job as it stood when it was signed. One approval per job.
+- Colours are The Door Men's own green, cream, copper and gold, in public/bids/style.css.
+- Grows into the full platform: `invite_jobs.platform_job_id` and `invite_trades.contractor_id` are ready for joining an invited
+  job or trade to the marketplace. Nothing fills them yet.
+- New: migrations/0005_invited_bids.sql, src/invites.js, public/bids/. Changed: src/worker.js (routes), src/html.js (a Bids link).
+- Deploy: see "Update of 2026-12-24" in DEPLOY.md.
+
 ## 2026-12-24 Key guard: no key in the code, or in the name of a secret
 - tools/key-guard.mjs looks for keys and tokens (Anthropic, OpenAI, Stripe, GitHub, Cloudflare, Google, AWS and others). It runs on every
   pull request (.github/workflows/key-guard.yml) and before every publish ([build] in wrangler.toml), and stops both if it finds one.

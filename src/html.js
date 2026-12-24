@@ -26,7 +26,7 @@ function navFor(user) {
   if (!user) return html`<a href="/jobs/new">Post a job</a><a href="/for-trades">For trades</a><a class="btn sm solid" href="/signin">Sign in</a>`;
   const out = html`<form method="post" action="/signout" class="inline"><button class="btn sm ghost" type="submit">Sign out</button></form>`;
   const up = html`<a href="/updates" class="updates-link">Updates${user.unread ? html` <span class="count">${user.unread}</span>` : ""}</a>`;
-  if (user.role === "admin") return html`${up}<a href="/desk">Desk</a><a href="/desk/tickets">Tickets</a><a href="/desk/trades">Trades</a><a href="/desk/reports">Reports</a>${out}`;
+  if (user.role === "admin") return html`${up}<a href="/desk">Desk</a><a href="/desk/bids">Bids</a><a href="/desk/tickets">Tickets</a><a href="/desk/trades">Trades</a><a href="/desk/reports">Reports</a>${out}`;
   if (user.role === "contractor") return html`${up}<a href="/work">Find work</a><a href="/my">My jobs</a><a href="/profile">Profile</a>${out}`;
   return html`${up}<a href="/jobs/new">Post a job</a><a href="/my">My jobs</a>${out}`;
 }

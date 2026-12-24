@@ -23,6 +23,7 @@ import { serveFile } from "./files.js";
 import { need } from "./auth.js";
 import * as tools from "./jobtools.js";
 import { unreadCount, updatesPage, emailChoice } from "./notify.js";
+import * as invites from "./invites.js";
 
 export async function handle(req, env, ctx) {
   const url = new URL(req.url);
@@ -34,7 +35,7 @@ export async function handle(req, env, ctx) {
       const origin = req.headers.get("origin");
       if (origin && origin !== url.origin) return new Response("Cross-site request blocked.", { status: 403 });
     }
-    if (env.ASSETS && M === "GET" && /^\/(styles\.css|app\.js|sw\.js|favicon\.svg|site\.webmanifest|icon-\d+\.png|img\/.+)$/.test(p)) return env.ASSETS.fetch(req);
+    if (env.ASSETS && M === "GET" && /^\/(styles\.css|app\.js|sw\.js|favicon\.svg|site\.webmanifest|icon-\d+\.png|img\/.+|bids\/[\w.-]+\.(js|css|ttf|jpg))$/.test(p)) return env.ASSETS.fetch(req);
     user = await currentUser(env, req);
     if (user) user.unread = await unreadCount(env, user.id);
     const site = siteUrl(env, req);
@@ -56,6 +57,10 @@ export async function handle(req, env, ctx) {
     // a visitor can post a job and make their account in the same form
     if (!user && G && p === "/jobs/new") return jobs.newJobPage(null);
     if (!user && P && p === "/jobs") return await jobs.createJob(req, env, null);
+
+    // invited bids: a trade's private link, no account needed; and the desk's own calls, which answer in JSON when signed out
+    if ((m = p.match(invites.TRADE_PATH))) return await invites.trade(req, env, user, m);
+    if (p.startsWith("/desk/bids/")) return await invites.desk(req, env, user, p);
 
     if (!user) return redirect("/signin?next=" + encodeURIComponent(p + url.search));
     if (G && (m = p.match(/^\/files\/(\d+)$/))) return await serveFile(env, user, m[1]);
@@ -119,6 +124,7 @@ export async function handle(req, env, ctx) {
     if (p === "/desk" || p.startsWith("/desk/")) {
       need(user, "admin");
       if (G && p === "/desk") return await deskMod.desk(env, user);
+      if (G && p === "/desk/bids") return await invites.desk(req, env, user, p);
       if (G && p === "/desk/tickets") return await tickets.deskTickets(env, user);
       if (G && p === "/desk/trades") return await deskMod.trades(env, user);
       if (G && p === "/desk/reports") return await deskMod.reports(env, user);

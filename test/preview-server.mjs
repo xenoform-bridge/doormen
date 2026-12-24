@@ -19,7 +19,7 @@ const stmt = (sql, params = []) => ({
   run: async () => { const r = db.prepare(sql).run(...params); return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }; },
 });
 const DB = { prepare: (sql) => stmt(sql), batch: async (l) => { db.exec("BEGIN"); try { const o = l.map((s) => s.runSync()); db.exec("COMMIT"); return o; } catch (e) { db.exec("ROLLBACK"); throw e; } } };
-const TYPES = { ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json", ".png": "image/png" };
+const TYPES = { ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json", ".png": "image/png", ".jpg": "image/jpeg", ".ttf": "font/ttf" };
 const ASSETS = { fetch: async (req) => { const p = path.join(root, "public", new URL(req.url).pathname); return existsSync(p) ? new Response(readFileSync(p), { headers: { "content-type": TYPES[path.extname(p)] || "application/octet-stream" } }) : new Response("not found", { status: 404 }); } };
 const env = { DB, ASSETS, PAYMENTS: "simulated", ALLOW_SIMULATED_PAYMENTS: "yes" };
 const port = Number(process.env.PORT || 8788);

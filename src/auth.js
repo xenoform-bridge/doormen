@@ -1,5 +1,5 @@
 // Accounts: customers (homeowners and businesses), contractors, and The Door Men's own staff (admin).
-import { fail, form, clean, checkEmail, hashPassword, sameHash, checkPasswordStrength, createSession, sessionCookie, clearCookie, redirect, audit, rateLimit, sha256, randomToken, siteUrl } from "./lib.js";
+import { fail, form, clean, checkEmail, hashPassword, sameHash, checkPasswordStrength, createSession, sessionCookie, clearCookie, redirect, audit, rateLimit, accountLocked, recordAccountFail, LOCK_MINUTES, sha256, randomToken, siteUrl } from "./lib.js";
 import { notify } from "./notify.js";
 import { page, html, headline } from "./html.js";
 
@@ -99,9 +99,10 @@ export async function signin(req, env) {
   const f = await form(req);
   await rateLimit(env, req, "signin_fail", 20, 15);
   const email = clean(f.email, 200)?.toLowerCase();
+  if (await accountLocked(env, email)) return signinPage({ error: `Too many wrong passwords for this account. Sign-in is paused for ${LOCK_MINUTES} minutes. You can still choose a new password below.`, next: f.next });
   const u = email && await env.DB.prepare("SELECT * FROM users WHERE email = ? AND status = 'active'").bind(email).first();
   const ok = u && sameHash((await hashPassword(String(f.password || ""), u.pw_salt)).hash, u.pw_hash);
-  if (!ok) { await audit(env, null, null, "signin_fail", null, req); return signinPage({ error: "That email and password don't match.", next: f.next }); }
+  if (!ok) { await audit(env, null, null, "signin_fail", null, req); await recordAccountFail(env, email, req); return signinPage({ error: "That email and password don't match.", next: f.next }); }
   const token = await createSession(env, u);
   await audit(env, u, null, "signin", null, req);
   const next = localPath(f.next) || (u.role === "admin" ? "/desk" : "/my");

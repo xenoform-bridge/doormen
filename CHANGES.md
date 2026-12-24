@@ -1,5 +1,18 @@
 # Changes
 
+## 2026-12-24: sign-in upkeep
+
+- Ten wrong passwords for one account in 15 minutes pause its sign-in for 15 minutes, the same as Mytix. "Forgot your
+  password?" still works meanwhile, and people already signed in stay signed in.
+- After signing in, people go to a page on this site or to their usual start page.
+- No database change, no new setting. Files: src/auth.js, src/lib.js, test/run.mjs (two new checks).
+- Deploy (PowerShell in the site folder, one line at a time):
+  - `git pull` gets the change.
+  - `npm.cmd test` runs the checks; all must pass.
+  - `npx.cmd wrangler deploy` puts it live.
+  - Check: sign out, open a job link, sign in, and see that it opens the job.
+  - Roll back: `npx.cmd wrangler rollback` puts the previous version back at once.
+
 ## 2026-12-01: second pass, easier still
 
 - Every job opens with "Your next step": one line saying what this person should do now, with the button.

@@ -1,0 +1,27 @@
+# Stops a pull request or a push that carries a key or token. Reads only; needs no secrets and no packages.
+name: Key guard
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  key-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Every file as it is now
+        run: node tools/key-guard.mjs files
+      - name: Every line this pull request adds, also ones taken out again
+        if: github.event_name == 'pull_request'
+        env:
+          RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+        run: node tools/key-guard.mjs range "$RANGE"

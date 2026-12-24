@@ -34,3 +34,7 @@ ALLOW_SIMULATED_PAYMENTS = "yes"        # the test pay page; REMOVE before real 
 #   ANTHROPIC_API_KEY      lets Claude draft ticket resolutions (without it, a plain starter draft is used)
 #   STRIPE_SECRET_KEY      sk_test_... (Connect platform account)
 #   STRIPE_WEBHOOK_SECRET  whsec_... for /stripe/webhook (events: checkout.session.completed, .async_payment_succeeded, .async_payment_failed)
+
+# Runs before every publish, whoever starts it: refuses if a key is in the files or in the NAME of a secret (tools/key-guard.mjs).
+[build]
+command = "node tools/key-guard.mjs publish"

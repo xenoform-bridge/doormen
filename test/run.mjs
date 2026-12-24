@@ -128,6 +128,12 @@ await check("start page and sign-up pages load", async () => {
 });
 await check("signed-out visitors are sent to sign in", async () => { const r = await browser().get("/jobs/1"); assert.equal(r.status, 303); assert.match(r.headers.get("location"), /^\/signin/); });
 await check("wrong password is refused", async () => { const r = await browser().post("/signin", { email: "pat@example.test", password: "nope-nope-1" }); assert.match(r.text_, /That email and password/); });
+await check("after signing in, next only ever opens a page on this site", async () => {
+  const go = async (next, email = "pat@example.test") => (await browser().post("/signin", { email, password: "Demo-pass-2026", next })).headers.get("location");
+  for (const ok of ["/jobs/1", "/jobs/new", "/work?trade=Painting&x=1", "/"]) assert.equal(await go(ok), ok);
+  for (const bad of ["//example", "//example/jobs", "///example", "/\\example", "\\\\example", "/jobs\\1", "/\t/example", "/\n/example", "/jobs/1\n", "https://example.test/", "javascript:1", "jobs", ""]) assert.equal(await go(bad), "/my", JSON.stringify(bad));
+  assert.equal(await go("//example", "office@doormen.test"), "/desk");
+});
 await check("forms from another site are blocked", async () => {
   const r = await handle(new Request("https://doormen.test/jobs", { method: "POST", headers: { origin: "https://evil.test" } }), env, {});
   assert.equal(r.status, 403);

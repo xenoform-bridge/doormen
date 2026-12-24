@@ -92,6 +92,9 @@ export async function signup(req, env) {
   }
 }
 
+/** Where to go after signing in: a page on this site, or nothing. */
+export const localPath = (v) => { const s = String(v || ""); return /^\/(?!\/)[a-z0-9/?=&_-]*$/i.test(s) ? s : ""; };
+
 export async function signin(req, env) {
   const f = await form(req);
   await rateLimit(env, req, "signin_fail", 20, 15);
@@ -101,7 +104,7 @@ export async function signin(req, env) {
   if (!ok) { await audit(env, null, null, "signin_fail", null, req); return signinPage({ error: "That email and password don't match.", next: f.next }); }
   const token = await createSession(env, u);
   await audit(env, u, null, "signin", null, req);
-  const next = /^\/[a-z0-9/?=&_-]*$/i.test(f.next || "") ? f.next : u.role === "admin" ? "/desk" : "/my";
+  const next = localPath(f.next) || (u.role === "admin" ? "/desk" : "/my");
   return redirect(next, { "set-cookie": sessionCookie(token, req) });
 }
 

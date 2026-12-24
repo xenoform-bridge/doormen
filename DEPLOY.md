@@ -58,7 +58,7 @@ changed by a rollback.
 ## Update of 2026-12-24 (invited bids)
 
 If the site was never deployed, do the first-time steps at the top; they include this. In step 7 use the name trades should
-see ("From Joseph at The Door Men" comes from it). If it was deployed before, paste these one at a time:
+see ("From Pat at The Door Men" comes from it). If it was deployed before, paste these one at a time:
 
 1. `git pull`
    Gets the new version.

@@ -670,12 +670,12 @@ await check("new contractors show years in business and New here", async () => {
     assert.deepEqual(DB.raw.prepare("SELECT price_cents FROM invite_signatures WHERE bid_id = ? ORDER BY id").all(Number(a.bid)).map((x) => x.price_cents), [105000, 99050]);
   });
   await check("invited bids: one yes per job, only for the bid that was looked at, and signed by both sides", async () => {
-    const st = JSON.parse((await desk.get("/desk/bids/state")).text_), yes = (x) => act("approve", { id: x.bid, name: "Joseph Test", sig: line, signedAt: st.bids[x.bid].signedAt });
-    assert.match((await act("approve", { id: a.bid, name: "Joseph Test", sig: line, signedAt: 1 })).error, /changed/);
-    assert.match((await act("approve", { id: a.bid, name: "Joseph Test", sig: [], signedAt: st.bids[a.bid].signedAt })).error, /Sign/);
+    const st = JSON.parse((await desk.get("/desk/bids/state")).text_), yes = (x) => act("approve", { id: x.bid, name: "Desk Test", sig: line, signedAt: st.bids[x.bid].signedAt });
+    assert.match((await act("approve", { id: a.bid, name: "Desk Test", sig: line, signedAt: 1 })).error, /changed/);
+    assert.match((await act("approve", { id: a.bid, name: "Desk Test", sig: [], signedAt: st.bids[a.bid].signedAt })).error, /Sign/);
     assert.equal((await yes(a)).status_, 200); assert.equal((await yes(a)).status_, 409);
     assert.match((await yes(b)).error, /Another trade already has this job/);
-    assert.equal(JSON.parse((await phone.get(la + "/view")).text_).bid.ok.name, "Joseph Test"); assert.ok(!JSON.parse((await phone.get(lb + "/view")).text_).bid.ok);
+    assert.equal(JSON.parse((await phone.get(la + "/view")).text_).bid.ok.name, "Desk Test"); assert.ok(!JSON.parse((await phone.get(lb + "/view")).text_).bid.ok);
     assert.equal((await send(phone, la + "/sign", bid({ rev: 2, price: 5000 }))).status_, 409, "an approved bid can't be changed");
     assert.equal((await act("pass", { id: a.bid, on: true })).status_, 409);
     await must("unapprove", { id: a.bid }); assert.equal((await yes(b)).status_, 200); await must("unapprove", { id: b.bid });
@@ -684,7 +684,7 @@ await check("new contractors show years in business and New here", async () => {
   await check("invited bids: the page asks before a door code goes out; paint codes, sizes and voltages are fine", async () => {
     const re = eval(readFileSync(path.join(root, "public/bids/app.js"), "utf8").match(/const DOORCODE = (.+);\n/)[1]);
     for (const t of ["Side door, code 4321", "lockbox is 9911", "gate code: 0044", "Code 4321 for the side door", "access code 4321", "Side door 4321"]) assert.ok(re.test(t), t);
-    for (const t of ["Paint the door, paint code 2121", "New lock, 2 keys", "Smoke alarm 120V hardwired", "Replace keypad, Schlage BE365", "4445 Kinsella Green SW", "Door 2032 x 813 mm"]) assert.ok(!re.test(t), t);
+    for (const t of ["Paint the door, paint code 2121", "New lock, 2 keys", "Smoke alarm 120V hardwired", "Replace keypad, Schlage BE365", "1200 Sample Street SW", "Door 2032 x 813 mm"]) assert.ok(!re.test(t), t);
   });
   await check("invited bids: moving the job changes what a trade signs, so they look again", async () => {
     const r = await must("saveJob", { id: job, address: "14 Test Street, Edmonton", place: "Side door", buy: "them", items: [{ t: "Something else" }], mats: [] });
@@ -692,7 +692,7 @@ await check("new contractors show years in business and New here", async () => {
   });
   await check("invited bids: the desk can't sign for a trade, and an approved bid can't be wiped or removed", async () => {
     assert.equal((await send(desk, la + "/sign", bid({ rev: 3 }))).status_, 403);
-    const at = JSON.parse((await desk.get("/desk/bids/state")).text_).bids[a.bid].signedAt; await must("approve", { id: a.bid, name: "Joseph Test", sig: line, signedAt: at });
+    const at = JSON.parse((await desk.get("/desk/bids/state")).text_).bids[a.bid].signedAt; await must("approve", { id: a.bid, name: "Desk Test", sig: line, signedAt: at });
     for (const x of ["clear", "remove"]) assert.equal((await act(x, { id: a.bid })).status_, 409, x);
     const n = q1("SELECT COUNT(*) n FROM invite_signatures").n; await must("unapprove", { id: a.bid }); assert.equal(q1("SELECT COUNT(*) n FROM invite_signatures").n, n);
   });

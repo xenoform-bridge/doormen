@@ -1,5 +1,25 @@
 # Changes
 
+## 2026-12-24 Key guard: no key in the code, or in the name of a secret
+- tools/key-guard.mjs looks for keys and tokens (Anthropic, OpenAI, Stripe, GitHub, Cloudflare, Google, AWS and others). It runs on every
+  pull request (.github/workflows/key-guard.yml) and before every publish ([build] in wrangler.toml), and stops both if it finds one.
+- Before a publish it also reads the NAMES of this Worker's secrets, because that is where a key was found on XenoBridge.
+- It can't catch a password with no recognizable shape, or a key typed straight into a service's own website.
+- A made-up key in a test needs "key-guard: ok" in a comment on that line.
+
+## 2026-12-24: sign-in upkeep
+
+- Ten wrong passwords for one account in 15 minutes pause its sign-in for 15 minutes, the same as Mytix. "Forgot your
+  password?" still works meanwhile, and people already signed in stay signed in.
+- After signing in, people go to a page on this site or to their usual start page.
+- No database change, no new setting. Files: src/auth.js, src/lib.js, test/run.mjs (two new checks).
+- Deploy (PowerShell in the site folder, one line at a time):
+  - `git pull` gets the change.
+  - `npm.cmd test` runs the checks; all must pass.
+  - `npx.cmd wrangler deploy` puts it live.
+  - Check: sign out, open a job link, sign in, and see that it opens the job.
+  - Roll back: `npx.cmd wrangler rollback` puts the previous version back at once.
+
 ## 2026-12-01: second pass, easier still
 
 - Every job opens with "Your next step": one line saying what this person should do now, with the button.

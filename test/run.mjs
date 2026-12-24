@@ -70,8 +70,9 @@ let env = baseEnv;
 // ---------- a tiny browser ----------
 function browser() {
   const jar = {};
-  const req = async (method, p, data, { multipart = false } = {}) => {
+  const req = async (method, p, data, { multipart = false, ip } = {}) => {
     const headers = { origin: "https://doormen.test", "user-agent": "test" };
+    if (ip) headers["cf-connecting-ip"] = ip;
     const ck = Object.entries(jar).map(([k, v]) => `${k}=${v}`).join("; ");
     if (ck) headers.cookie = ck;
     let body;
@@ -128,6 +129,26 @@ await check("start page and sign-up pages load", async () => {
 });
 await check("signed-out visitors are sent to sign in", async () => { const r = await browser().get("/jobs/1"); assert.equal(r.status, 303); assert.match(r.headers.get("location"), /^\/signin/); });
 await check("wrong password is refused", async () => { const r = await browser().post("/signin", { email: "pat@example.test", password: "nope-nope-1" }); assert.match(r.text_, /That email and password/); });
+await check("after signing in, next only ever opens a page on this site", async () => {
+  const go = async (next, email = "pat@example.test") => (await browser().post("/signin", { email, password: "Demo-pass-2026", next })).headers.get("location");
+  for (const ok of ["/jobs/1", "/jobs/new", "/work?trade=Painting&x=1", "/"]) assert.equal(await go(ok), ok);
+  for (const bad of ["//example", "//example/jobs", "///example", "/\\example", "\\\\example", "/jobs\\1", "/\t/example", "/\n/example", "/jobs/1\n", "https://example.test/", "javascript:1", "jobs", ""]) assert.equal(await go(bad), "/my", JSON.stringify(bad));
+  assert.equal(await go("//example", "office@doormen.test"), "/desk");
+});
+await check("ten wrong passwords pause that account's sign-in for 15 minutes, and only that account's", async () => {
+  const tryIt = (email, password, ip) => browser().post("/signin", { email, password }, { ip });
+  for (const email of ["office@doormen.test", "sam@example.test", "nobody@example.test"]) {
+    for (let i = 0; i < 9; i++) await tryIt(email, "nope-nope-" + i, `10.1.${i}.1`);
+    assert.match((await tryIt(email, "nope-nope-9", "10.1.9.1")).text_, /That email and password/, "the tenth is still just wrong");
+    const r = await tryIt(email, "Demo-pass-2026", "10.1.99.1");
+    assert.equal(r.status, 200); assert.match(r.text_, /Sign-in is paused for 15 minutes/); assert.equal(r.headers.get("set-cookie"), null);
+  }
+  assert.equal((await tryIt("pat@example.test", "Demo-pass-2026", "10.1.99.2")).status, 303, "other accounts are fine");
+  assert.equal((await office.get("/desk")).status, 200, "people already signed in stay signed in");
+  assert.equal(q1("SELECT COUNT(*) n FROM audit_log WHERE action LIKE 'signin%' AND detail LIKE '%@%'").n, 0, "no emails in the log");
+  DB.raw.exec("UPDATE audit_log SET created_at = datetime('now', '-16 minutes') WHERE action = 'signin_account_fail'");
+  assert.equal((await tryIt("office@doormen.test", "Demo-pass-2026", "10.1.99.3")).status, 303, "and it opens again by itself");
+});
 await check("forms from another site are blocked", async () => {
   const r = await handle(new Request("https://doormen.test/jobs", { method: "POST", headers: { origin: "https://evil.test" } }), env, {});
   assert.equal(r.status, 403);

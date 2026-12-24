@@ -160,6 +160,19 @@ export async function rateLimit(env, req, action, max, minutes) {
     .bind(ip(req), action, `-${minutes} minutes`).first();
   if (r.n >= max) fail(429, "Too many tries. Please wait a few minutes and try again.");
 }
+// Wrong passwords per account, on top of the limit per address: LOCK_TRIES in LOCK_MINUTES pauses that email's sign-in.
+// Counted in audit_log under a hash, so no email is logged. Same as Mytix.
+export const LOCK_TRIES = 10, LOCK_MINUTES = 15;
+const accountKey = async (email) => (await sha256("acct:" + email)).slice(0, 32);
+export async function accountLocked(env, email) {
+  if (!email) return false;
+  const r = await env.DB.prepare("SELECT COUNT(*) n FROM audit_log WHERE action = 'signin_account_fail' AND detail = ? AND created_at > datetime('now', ?)")
+    .bind(await accountKey(email), `-${LOCK_MINUTES} minutes`).first();
+  return r.n >= LOCK_TRIES;
+}
+export async function recordAccountFail(env, email, req) {
+  if (email) await audit(env, null, null, "signin_account_fail", await accountKey(email), req);
+}
 export function siteUrl(env, req) { return env.SITE_URL || new URL(req.url).origin; }
 
 // ---------- dates people read (Edmonton time, words not numbers) ----------

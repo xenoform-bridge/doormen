@@ -54,3 +54,22 @@ Sign in on your phone, close the browser, open it again: you're still signed in.
 
 **Roll back:** `npx.cmd wrangler deployments list`, then `npx.cmd wrangler rollback <id>`. The database is never
 changed by a rollback.
+
+## Update of 2026-12-24 (invited bids)
+
+If the site was never deployed, do the first-time steps at the top; they include this. In step 7 use the name trades should
+see ("From Pat at The Door Men" comes from it). If it was deployed before, paste these one at a time:
+
+1. `git pull`
+   Gets the new version.
+2. `npm.cmd test`
+   Runs the checks. All must pass.
+3. `npm.cmd run db:remote`
+   Adds the invited bid tables. Nothing is removed. Safe to run again.
+4. `npx.cmd wrangler deploy`
+   Publishes it.
+
+**Check it:** sign in, open **Bids** in the menu, make a small job with one photo and yourself as the trade, then open the link in a
+private window on your phone, sign it, and see the bid arrive on your side.
+
+**Roll back:** `npx.cmd wrangler rollback`. The new tables can stay; the older version doesn't use them.

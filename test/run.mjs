@@ -84,7 +84,11 @@ function browser() {
     r.text_ = await r.text();
     return r;
   };
-  return { get: (p) => req("GET", p), post: (p, d, o) => req("POST", p, d, o), jar };
+  const rawPost = async (p, body, type, ip) => {
+    const headers = { origin: "https://doormen.test", "content-type": type, cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join("; "), ...(ip ? { "cf-connecting-ip": ip } : {}) };
+    const r = await handle(new Request("https://doormen.test" + p, { method: "POST", headers, body }), env, {}); r.text_ = await r.text(); return r;
+  };
+  return { get: (p) => req("GET", p), post: (p, d, o) => req("POST", p, d, o), json: (p, d, ip) => rawPost(p, JSON.stringify(d), "application/json", ip), jpeg: (p) => rawPost(p, new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 0xff, 0xd9]), "image/jpeg"), jar };
 }
 const as = async (email) => { const b = browser(); const r = await b.post("/signin", { email, password: "Demo-pass-2026" }); assert.equal(r.status, 303, "sign in " + email); return b; };
 const jpeg = () => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 0xff, 0xd9])], "p.jpg", { type: "image/jpeg" });
@@ -575,6 +579,135 @@ await check("new contractors show years in business and New here", async () => {
   const r = await pat.get("/trades/12");
   assert.match(r.text_, /12 years in business/); assert.match(r.text_, /New here/);
 });
+
+
+// ---------- invited bids: private links, no account ----------
+{
+  const desk = await as("office@doormen.test");
+  const J = async (r) => { const v = JSON.parse(r.text_); v.status_ = r.status; return v; };
+  const send = async (b, p, d, ip) => J(await b.json(p, d, ip));
+  const act = async (name, d = {}) => { const r = await send(desk, "/desk/bids/do", { act: name, ...d }); return r; };
+  const must = async (name, d) => { const r = await act(name, d); assert.equal(r.status_, 200, name + ": " + r.error); return r; };
+  const inDays = (n) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Edmonton" }).format(new Date(Date.now() + n * 864e5));
+  const line = [[10, 60, 60, 20, 120, 70, 200, 30]];
+  const bid = (o = {}) => ({ price: 1050, start: inDays(3), finish: inDays(5), signer: "Dee Test", sig: line, rev: 1, ...o });
+  const phone = browser();   // a trade: never signed in
+  const path_ = (link) => new URL(link).pathname;
+  let job, a, b, la, lb, photo;
+
+  await check("invited bids: the desk makes a job with a photo, a private note and two trades", async () => {
+    photo = (await J(await desk.jpeg("/desk/bids/photo"))).id;
+    a = (await must("saveTrade", { name: "Dee Test", contact: "780 555 0100" })).id;
+    b = (await must("saveTrade", { name: "Moe Test", contact: "moe@example.test" })).id;
+    const r = await must("saveJob", { address: "12 Test Street, Edmonton", place: "Side door", buy: "us", items: [{ t: "Fix the baseboard", d: "By the tub", photo }, { t: "New caulk" }], mats: [{ q: 2, n: "Baseboard", p: 14.5 }], who: [a, b] });
+    job = r.id; await must("note", { id: job, text: "PRIVATE budget 200, pays 45 an hour, door 4321" });
+    const S = (await act("mark", { id: Object.keys(r.state.bids)[0], what: "sent" })).state;
+    assert.equal(Object.keys(S.bids).length, 2); assert.equal(S.notes[job].t.slice(0, 7), "PRIVATE");
+    const id = (t) => Object.keys(S.bids).find((k) => S.bids[k].trade === t); a = { trade: a, bid: id(a) }; b = { trade: b, bid: id(b) };
+  });
+  await check("invited bids: each trade gets a link nobody can guess, and only its hash is kept", async () => {
+    la = path_((await must("link", { id: a.bid })).link); lb = path_((await must("link", { id: b.bid })).link);
+    assert.match(la, /^\/b\/[a-z0-9]{24}$/); assert.notEqual(la, lb);
+    assert.ok(!JSON.stringify(DB.raw.prepare("SELECT * FROM invite_links").all()).includes(la.slice(3)));
+    assert.equal((await phone.get(la.slice(0, -1) + (la.endsWith("a") ? "b" : "a") + "/view")).status, 404);
+    const again = path_((await must("link", { id: a.bid })).link);
+    assert.notEqual(again, la); assert.equal((await phone.get(la + "/view")).status, 200, "the first link still works"); assert.equal((await phone.get(again + "/view")).status, 200);
+  });
+  await check("invited bids: opening the link needs no account, and is kept out of search and caches", async () => {
+    const r = await phone.get(la);
+    assert.equal(r.status, 200); assert.match(r.headers.get("x-robots-tag"), /noindex/); assert.equal(r.headers.get("referrer-policy"), "no-referrer"); assert.equal(r.headers.get("cache-control"), "no-store");
+    assert.ok(!r.text_.includes("12 Test Street"), "a link preview in a text shows no address");
+    assert.equal(q1("SELECT opened_at FROM invite_bids WHERE id = ?", Number(a.bid)).opened_at, null, "a phone's link preview isn't an open");
+    await send(desk, la + "/opened", {}); assert.equal(q1("SELECT opened_at FROM invite_bids WHERE id = ?", Number(a.bid)).opened_at, null, "the desk looking isn't either");
+    await send(phone, la + "/opened", {}); assert.ok(q1("SELECT opened_at FROM invite_bids WHERE id = ?", Number(a.bid)).opened_at);
+  });
+  await check("invited bids: a trade never sees the private note, the other trade, or anyone's phone number", async () => {
+    await send(phone, lb + "/sign", bid({ price: 777.77, signer: "Moe Test" }));
+    const t = (await phone.get(la + "/view")).text_;
+    for (const x of ["PRIVATE", "4321", "45 an hour", "Moe", "777", "555 0100", "example.test"]) assert.ok(!t.includes(x), "leaked: " + x);
+    const v = JSON.parse(t); assert.deepEqual(Object.keys(v).sort(), ["bid", "job", "me"]); assert.deepEqual(Object.keys(v.job).sort(), ["address", "buy", "items", "mats", "place", "rev"]); assert.deepEqual(Object.keys(v.bid), ["name"]);
+  });
+  await check("invited bids: photos open only through a link to that job", async () => {
+    const r = await phone.get(`${la}/photo/${photo}`); assert.equal(r.status, 200); assert.equal(r.headers.get("content-type"), "image/jpeg");
+    const other = q1("SELECT id FROM files WHERE kind != 'invite' LIMIT 1") || { id: 99999 };
+    DB.raw.prepare("INSERT INTO files (user_id, kind, mime, bytes, data) VALUES (1,'invite','image/jpeg',1,'AA==')").run();
+    const stray = q1("SELECT MAX(id) id FROM files").id;
+    assert.equal((await phone.get(`${la}/photo/${stray}`)).status, 404); assert.equal((await phone.get(`${la}/photo/${other.id}`)).status, 404);
+    assert.equal((await phone.get("/files/" + photo)).status, 303, "the desk's own address wants a sign-in");
+    assert.equal((await marco.get("/files/" + photo)).status, 404, "other accounts can't open it either");
+  });
+  await check("invited bids: the desk side is for admins only", async () => {
+    assert.equal((await phone.get("/desk/bids")).status, 303);
+    for (const who of [phone, marco, sam]) {
+      assert.equal((await who.get("/desk/bids/state")).status, 401);
+      assert.equal((await who.json("/desk/bids/do", { act: "approve", id: a.bid })).status, 401);
+      assert.equal((await who.jpeg("/desk/bids/photo")).status, 401);
+    }
+    assert.equal((await marco.get("/desk/bids")).status, 403);
+    for (const x of ["constructor", "__proto__", "toString"]) assert.equal((await act(x)).status_, 404);
+    assert.equal((await desk.post("/desk/bids/do", { act: "clear", id: a.bid })).status, 415, "a plain form from elsewhere does nothing");
+  });
+  await check("invited bids: empty, backwards, past or unsigned bids are sent back", async () => {
+    for (const [o, re] of [[{ price: 0 }, /price/], [{ price: "abc" }, /price/], [{ start: "2027-02-30" }, /both days/], [{ finish: inDays(1) }, /before your start/], [{ start: inDays(-3) }, /passed/], [{ signer: "  " }, /name/], [{ sig: [[1, 1, 2, 2]] }, /Sign in the box/], [{ sig: [["<script>", 2]] }, /Sign in the box/], [{ sig: null }, /Sign in the box/], [{ rev: 9 }, /changed/]]) {
+      const r = await send(phone, la + "/sign", bid(o), "9.9.9." + Math.floor(Math.random() * 250)); assert.ok(r.status_ >= 400 && r.status_ < 500, JSON.stringify(o)); assert.match(r.error, re);
+    }
+    assert.equal(q1("SELECT signature_id FROM invite_bids WHERE id = ?", Number(a.bid)).signature_id, null);
+  });
+  await check("invited bids: a signed bid keeps the job as it was signed, even if the job changes", async () => {
+    const before = q1("SELECT COUNT(*) n FROM notifications WHERE text LIKE 'Dee Test sent a signed bid%'").n;
+    const r = await send(phone, la + "/sign", { ...bid(), snap: { address: "FORGED" }, job: 1, ok: true });
+    assert.equal(r.status_, 200, r.error); assert.equal(r.bid.price, 1050); assert.equal(r.bid.snap.address, "12 Test Street, Edmonton"); assert.ok(!r.bid.ok);
+    assert.ok(q1("SELECT COUNT(*) n FROM notifications WHERE text LIKE 'Dee Test sent a signed bid%'").n > before, "the desk hears about it");
+    const S = (await must("saveJob", { id: job, address: "12 Test Street, Edmonton", place: "Side door", buy: "them", items: [{ t: "Something else" }], mats: [] })).state;
+    assert.equal(S.jobs[job].rev, 2); assert.equal(S.bids[a.bid].rev, 1); assert.equal(S.bids[a.bid].snap.items.length, 2);
+    assert.equal((await phone.get(`${la}/photo/${photo}`)).status, 200, "the signed copy still has its photo");
+  });
+  await check("invited bids: ask for a better price, and the new signature is added, never written over", async () => {
+    await must("ask", { id: a.bid, text: "Can you start sooner?" });
+    assert.equal(JSON.parse((await phone.get(la + "/view")).text_).bid.ask.t, "Can you start sooner?");
+    assert.ok(!(await phone.get(lb + "/view")).text_.includes("sooner"));
+    assert.equal((await send(phone, la + "/sign", bid({ price: 990.5, start: inDays(1), rev: 2 }))).bid.price, 990.5);
+    assert.deepEqual(DB.raw.prepare("SELECT price_cents FROM invite_signatures WHERE bid_id = ? ORDER BY id").all(Number(a.bid)).map((x) => x.price_cents), [105000, 99050]);
+  });
+  await check("invited bids: one yes per job, only for the bid that was looked at, and signed by both sides", async () => {
+    const st = JSON.parse((await desk.get("/desk/bids/state")).text_), yes = (x) => act("approve", { id: x.bid, name: "Desk Test", sig: line, signedAt: st.bids[x.bid].signedAt });
+    assert.match((await act("approve", { id: a.bid, name: "Desk Test", sig: line, signedAt: 1 })).error, /changed/);
+    assert.match((await act("approve", { id: a.bid, name: "Desk Test", sig: [], signedAt: st.bids[a.bid].signedAt })).error, /Sign/);
+    assert.equal((await yes(a)).status_, 200); assert.equal((await yes(a)).status_, 409);
+    assert.match((await yes(b)).error, /Another trade already has this job/);
+    assert.equal(JSON.parse((await phone.get(la + "/view")).text_).bid.ok.name, "Desk Test"); assert.ok(!JSON.parse((await phone.get(lb + "/view")).text_).bid.ok);
+    assert.equal((await send(phone, la + "/sign", bid({ rev: 2, price: 5000 }))).status_, 409, "an approved bid can't be changed");
+    assert.equal((await act("pass", { id: a.bid, on: true })).status_, 409);
+    await must("unapprove", { id: a.bid }); assert.equal((await yes(b)).status_, 200); await must("unapprove", { id: b.bid });
+    await must("pass", { id: b.bid, on: true }); assert.equal((await send(phone, lb + "/sign", bid({ rev: 2 }))).status_, 409);
+  });
+  await check("invited bids: the page asks before a door code goes out; paint codes, sizes and voltages are fine", async () => {
+    const re = eval(readFileSync(path.join(root, "public/bids/app.js"), "utf8").match(/const DOORCODE = (.+);\n/)[1]);
+    for (const t of ["Side door, code 4321", "lockbox is 9911", "gate code: 0044", "Code 4321 for the side door", "access code 4321", "Side door 4321"]) assert.ok(re.test(t), t);
+    for (const t of ["Paint the door, paint code 2121", "New lock, 2 keys", "Smoke alarm 120V hardwired", "Replace keypad, Schlage BE365", "1200 Sample Street SW", "Door 2032 x 813 mm"]) assert.ok(!re.test(t), t);
+  });
+  await check("invited bids: moving the job changes what a trade signs, so they look again", async () => {
+    const r = await must("saveJob", { id: job, address: "14 Test Street, Edmonton", place: "Side door", buy: "them", items: [{ t: "Something else" }], mats: [] });
+    assert.equal(r.state.jobs[job].rev, 3); assert.equal((await send(phone, la + "/sign", bid({ rev: 2 }), "8.8.8.8")).status_, 409);
+  });
+  await check("invited bids: the desk can't sign for a trade, and an approved bid can't be wiped or removed", async () => {
+    assert.equal((await send(desk, la + "/sign", bid({ rev: 3 }))).status_, 403);
+    const at = JSON.parse((await desk.get("/desk/bids/state")).text_).bids[a.bid].signedAt; await must("approve", { id: a.bid, name: "Desk Test", sig: line, signedAt: at });
+    for (const x of ["clear", "remove"]) assert.equal((await act(x, { id: a.bid })).status_, 409, x);
+    const n = q1("SELECT COUNT(*) n FROM invite_signatures").n; await must("unapprove", { id: a.bid }); assert.equal(q1("SELECT COUNT(*) n FROM invite_signatures").n, n);
+  });
+  await check("invited bids: a job with a missing trade or photo isn't half saved", async () => {
+    const n = () => q1("SELECT COUNT(*) n FROM invite_jobs").n, was = n(), j = { address: "9 B Street", items: [{ t: "x" }], mats: [] };
+    assert.equal((await act("saveJob", { ...j, who: [99999] })).status_, 404); assert.equal((await act("saveJob", { ...j, items: [{ t: "x", photo: 99999 }] })).status_, 400); assert.equal(n(), was);
+  });
+  await check("invited bids: taking a trade off, or deleting the job, stops the link; the signatures stay on record", async () => {
+    await must("remove", { id: a.bid }); assert.equal((await phone.get(la + "/view")).status, 404); assert.equal((await phone.get(`${la}/photo/${photo}`)).status, 404);
+    await must("invite", { job, trade: a.trade }); assert.equal((await phone.get(la + "/view")).status, 404, "an old link doesn't come back");
+    await must("invite", { job, trade: a.trade }); assert.equal(q1("SELECT COUNT(*) n FROM invite_bids WHERE job_id = ? AND trade_id = ? AND removed_at IS NULL", Number(job), Number(a.trade)).n, 1, "asked once, not twice");
+    await must("deleteJob", { id: job }); assert.equal((await phone.get(lb + "/view")).status, 404); assert.ok(q1("SELECT COUNT(*) n FROM invite_signatures").n >= 3);
+  });
+  await check("invited bids: nothing of it shows on the public job board", async () => { assert.ok(!(await marco.get("/work")).text_.includes("12 Test Street")); });
+}
 
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) { console.log("Failed:\n - " + failures.join("\n - ")); process.exit(1); }
